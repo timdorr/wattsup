@@ -9,7 +9,6 @@ import (
 	"github.com/timdorr/wattsup/pkg/sql"
 
 	"github.com/apex/log"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type ModbusClient interface {
@@ -18,24 +17,28 @@ type ModbusClient interface {
 	ReadHoldingRegisters(address, quantity uint16) (results []byte, err error)
 }
 
+type MetricSink interface {
+	Append(metrics []sql.CreateMetricsParams) error
+}
+
 type Monitor struct {
 	deviceName string
 	deviceID   int
 	registers  []config.Register
 	client     ModbusClient
-	db         *sql.Queries
+	sink       MetricSink
 }
 
-func NewMonitor(deviceName string, id int, registers []config.Register, client ModbusClient, pool *pgxpool.Pool) (*Monitor, error) {
-	if pool == nil {
-		return nil, errors.New("database pool is nil")
+func NewMonitor(deviceName string, id int, registers []config.Register, client ModbusClient, sink MetricSink) (*Monitor, error) {
+	if sink == nil {
+		return nil, errors.New("metric sink is nil")
 	}
 	return &Monitor{
 		deviceName: deviceName,
 		deviceID:   id,
 		registers:  registers,
 		client:     client,
-		db:         sql.New(pool),
+		sink:       sink,
 	}, nil
 }
 

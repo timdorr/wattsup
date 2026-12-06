@@ -7,9 +7,6 @@ import (
 
 	"github.com/timdorr/wattsup/pkg/config"
 	"github.com/timdorr/wattsup/pkg/sql"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Mock ModbusClient
@@ -39,33 +36,18 @@ func (m *mockModbusClient) ReadHoldingRegisters(address, quantity uint16) ([]byt
 	return m.readHoldingRegsValue, nil
 }
 
-// Mock DBTX
-type mockDBTX struct {
-	copyFromErr error
-	copyFromN   int64
-	metrics     []sql.CreateMetricsParams
+// Mock MetricSink
+type mockMetricSink struct {
+	appendErr error
+	metrics   []sql.CreateMetricsParams
 }
 
-func (m *mockDBTX) Exec(ctx context.Context, sql string, arguments ...interface{}) (pgconn.CommandTag, error) {
-	return pgconn.CommandTag{}, nil
-}
-
-func (m *mockDBTX) Query(ctx context.Context, sql string, args ...interface{}) (pgx.Rows, error) {
-	return nil, nil
-}
-
-func (m *mockDBTX) QueryRow(ctx context.Context, sql string, args ...interface{}) pgx.Row {
-	return nil
-}
-
-func (m *mockDBTX) CopyFrom(ctx context.Context, tableName pgx.Identifier, columnNames []string, rowSrc pgx.CopyFromSource) (int64, error) {
-	if m.copyFromErr != nil {
-		return 0, m.copyFromErr
+func (m *mockMetricSink) Append(metrics []sql.CreateMetricsParams) error {
+	if m.appendErr != nil {
+		return m.appendErr
 	}
-
-	// This is a simplified mock. A more complete mock would iterate through rowSrc
-	// and store the data. For this test, we'll just check that it's called.
-	return m.copyFromN, nil
+	m.metrics = append(m.metrics, metrics...)
+	return nil
 }
 
 func TestReadAndStore(t *testing.T) {
@@ -78,18 +60,24 @@ func TestReadAndStore(t *testing.T) {
 		client := &mockModbusClient{
 			readHoldingRegsValue: []byte{0, 123}, // 123
 		}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  registers,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		err := m.readAndStore()
 		if err != nil {
 			t.Fatalf("readAndStore() error = %v, wantErr nil", err)
+		}
+		if len(sink.metrics) != 2 {
+			t.Fatalf("buffered %d metrics, want 2", len(sink.metrics))
+		}
+		if sink.metrics[0].Value.Int32 != 123 || sink.metrics[0].RegisterAddress.Int32 != 100 {
+			t.Fatalf("unexpected first metric: %+v", sink.metrics[0])
 		}
 	})
 
@@ -97,34 +85,37 @@ func TestReadAndStore(t *testing.T) {
 		client := &mockModbusClient{
 			readHoldingRegsErr: errors.New("modbus error"),
 		}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  registers,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		err := m.readAndStore()
 		if err == nil {
 			t.Fatal("readAndStore() error = nil, wantErr not nil")
 		}
+		if len(sink.metrics) != 0 {
+			t.Fatalf("buffered %d metrics on read error, want 0", len(sink.metrics))
+		}
 	})
 
-	t.Run("db copyfrom error", func(t *testing.T) {
+	t.Run("sink append error", func(t *testing.T) {
 		client := &mockModbusClient{
 			readHoldingRegsValue: []byte{0, 123},
 		}
-		db := &mockDBTX{
-			copyFromErr: errors.New("db error"),
+		sink := &mockMetricSink{
+			appendErr: errors.New("buffer error"),
 		}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  registers,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		err := m.readAndStore()
@@ -135,7 +126,7 @@ func TestReadAndStore(t *testing.T) {
 }
 
 func TestNewMonitor(t *testing.T) {
-	t.Run("nil db pool", func(t *testing.T) {
+	t.Run("nil metric sink", func(t *testing.T) {
 		client := &mockModbusClient{}
 		_, err := NewMonitor("testDevice", 1, []config.Register{}, client, nil)
 		if err == nil {
@@ -153,17 +144,17 @@ func TestWatch(t *testing.T) {
 		client := &mockModbusClient{
 			readHoldingRegsValue: []byte{0, 123},
 		}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  registers,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel() // cancel immediately
+		cancel()
 
 		err := m.watch(ctx)
 		if err != nil {
@@ -178,19 +169,16 @@ func TestWatch(t *testing.T) {
 		client := &mockModbusClient{
 			readHoldingRegsErr: errors.New("read failure"),
 		}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  registers,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
-		ctx := context.Background()
-		// Wait for ticker or inject an error
-		// watch ticks every 1 second, but we can verify read error terminates and closes
-		ctx, cancel := context.WithCancel(ctx)
+		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
 		errChan := make(chan error, 1)
@@ -198,14 +186,12 @@ func TestWatch(t *testing.T) {
 			errChan <- m.watch(ctx)
 		}()
 
-		select {
-		case err := <-errChan:
-			if err == nil {
-				t.Fatal("watch() expected error, got nil")
-			}
-			if client.closeCount != 1 {
-				t.Fatalf("watch() closeCount = %d, want 1", client.closeCount)
-			}
+		err := <-errChan
+		if err == nil {
+			t.Fatal("watch() expected error, got nil")
+		}
+		if client.closeCount != 1 {
+			t.Fatalf("watch() closeCount = %d, want 1", client.closeCount)
 		}
 	})
 }
@@ -213,13 +199,13 @@ func TestWatch(t *testing.T) {
 func TestStart(t *testing.T) {
 	t.Run("context cancelled exits cleanly", func(t *testing.T) {
 		client := &mockModbusClient{}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  nil,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -235,17 +221,16 @@ func TestStart(t *testing.T) {
 		client := &mockModbusClient{
 			connectErr: errors.New("connect failure"),
 		}
-		db := &mockDBTX{}
+		sink := &mockMetricSink{}
 		m := &Monitor{
 			deviceName: "testDevice",
 			deviceID:   1,
 			registers:  nil,
 			client:     client,
-			db:         sql.New(db),
+			sink:       sink,
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())
-		// Cancel after short delay
 		go func() {
 			cancel()
 		}()
@@ -256,4 +241,3 @@ func TestStart(t *testing.T) {
 		}
 	})
 }
-

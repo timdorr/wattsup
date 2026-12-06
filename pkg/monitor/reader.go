@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"context"
 	"encoding/binary"
 	"time"
 
@@ -33,9 +32,8 @@ func (m *Monitor) readAndStore() error {
 		})
 	}
 
-	_, err := m.db.CreateMetrics(context.Background(), metrics)
-	if err != nil {
-		log.WithField("metrics", metrics).WithError(err).Error("Failed to insert metrics")
+	if err := m.sink.Append(metrics); err != nil {
+		log.WithField("metrics", metrics).WithError(err).Error("Failed to buffer metrics")
 		return err
 	}
 

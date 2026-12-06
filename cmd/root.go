@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"os"
-	"time"
+	"sync"
 
+	"github.com/timdorr/wattsup/pkg/buffer"
 	"github.com/timdorr/wattsup/pkg/config"
 	"github.com/timdorr/wattsup/pkg/monitor"
 
@@ -23,31 +25,62 @@ var rootCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		ctx := setupSignalHandler()
 
-		config := config.GetConfig()
+		cfg := config.GetConfig()
 
 		log.Info("⚡⚡⚡ Starting WattsUp ⚡⚡⚡")
 
-		pool, err := pgxpool.New(ctx, config.Database)
+		store, err := buffer.Open(cfg.Buffer.Path)
+		if err != nil {
+			log.WithError(err).WithField("path", cfg.Buffer.Path).Error("Failed to open local buffer")
+			os.Exit(1)
+		}
+
+		pool, err := pgxpool.New(context.Background(), cfg.Database)
 		if err != nil {
 			log.WithError(err).Error("Failed to create database pool")
+			_ = store.Close()
 			os.Exit(1)
 		}
 		defer pool.Close()
 
-		for _, device := range config.Devices {
+		syncerCtx, cancelSyncer := context.WithCancel(context.Background())
+		syncer := buffer.NewSyncer(store, buffer.NewPGRemoteWriter(pool), buffer.SyncerConfig{
+			BatchSize:     cfg.Buffer.BatchSize,
+			FlushInterval: cfg.Buffer.FlushDuration(),
+			MaxRows:       cfg.Buffer.MaxRows,
+		})
+
+		var syncerWG sync.WaitGroup
+		syncerWG.Add(1)
+		go func() {
+			defer syncerWG.Done()
+			syncer.Run(syncerCtx)
+		}()
+
+		var monitorsWG sync.WaitGroup
+		for _, device := range cfg.Devices {
 			log.WithField("device", device).Infof("Starting monitor for device: %s", device.Name)
 
 			client := monitor.NewModbusClient(device.File, device.ID)
-			m, err := monitor.NewMonitor(device.Name, device.ID, config.Registers, client, pool)
+			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store)
 			if err != nil {
 				log.WithError(err).WithField("device", device.Name).Error("Failed to create monitor")
 				continue
 			}
-			go m.Start(ctx)
+			monitorsWG.Add(1)
+			go func(mon *monitor.Monitor) {
+				defer monitorsWG.Done()
+				_ = mon.Start(ctx)
+			}(m)
 		}
 
 		<-ctx.Done()
-		time.Sleep(500 * time.Millisecond)
+		monitorsWG.Wait()
+		cancelSyncer()
+		syncerWG.Wait()
+		if err := store.Close(); err != nil {
+			log.WithError(err).Warn("Error closing local buffer")
+		}
 		log.Info("⚡⚡⚡ WattsUp stopped ⚡⚡⚡")
 	},
 }
