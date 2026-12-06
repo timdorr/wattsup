@@ -1,7 +1,8 @@
 [Unit]
 Description=WattsUp Monitor
 ConditionPathExists=/home/solar/src
-After=network.target
+After=network-online.target tailscaled.service
+Wants=network-online.target
  
 [Service]
 Type=simple
