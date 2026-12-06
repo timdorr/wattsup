@@ -3,14 +3,57 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"time"
 
 	"github.com/apex/log"
 )
 
+const (
+	DefaultBufferPath          = "buffer.db"
+	DefaultBufferBatchSize     = 5000
+	DefaultBufferFlushInterval = time.Second
+	DefaultBufferMaxRows       = 5_000_000
+)
+
 type Config struct {
-	Database  string     `json:"database"`
-	Devices   []Device   `json:"devices"`
-	Registers []Register `json:"registers"`
+	Database  string       `json:"database"`
+	Buffer    BufferConfig `json:"buffer"`
+	Devices   []Device     `json:"devices"`
+	Registers []Register   `json:"registers"`
+}
+
+type BufferConfig struct {
+	Path          string `json:"path"`
+	BatchSize     int    `json:"batch_size"`
+	FlushInterval string `json:"flush_interval"`
+	MaxRows       int64  `json:"max_rows"`
+}
+
+func (b BufferConfig) WithDefaults() BufferConfig {
+	if b.Path == "" {
+		b.Path = DefaultBufferPath
+	}
+	if b.BatchSize <= 0 {
+		b.BatchSize = DefaultBufferBatchSize
+	}
+	if b.FlushInterval == "" {
+		b.FlushInterval = DefaultBufferFlushInterval.String()
+	}
+	if b.MaxRows <= 0 {
+		b.MaxRows = DefaultBufferMaxRows
+	}
+	return b
+}
+
+func (b BufferConfig) FlushDuration() time.Duration {
+	if b.FlushInterval == "" {
+		return DefaultBufferFlushInterval
+	}
+	d, err := time.ParseDuration(b.FlushInterval)
+	if err != nil || d <= 0 {
+		return DefaultBufferFlushInterval
+	}
+	return d
 }
 
 type Device struct {
@@ -35,5 +78,6 @@ func GetConfig() Config {
 	if err := json.Unmarshal(file, &config); err != nil {
 		log.WithError(err).Error("Error reading config")
 	}
+	config.Buffer = config.Buffer.WithDefaults()
 	return config
 }
