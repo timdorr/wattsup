@@ -1,6 +1,6 @@
 module github.com/timdorr/wattsup
 
-go 1.26.11
+go 1.27.4
 
 require (
 	github.com/apex/log v1.9.0

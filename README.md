@@ -4,7 +4,7 @@
 
 WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 solar inverters via Modbus RTU communication. It continuously collects power generation and consumption metrics, buffers them durably in a local SQLite WAL queue, and asynchronously syncs them to a TimescaleDB database for analysis and visualization.
 
-[![Go Version](https://img.shields.io/badge/Go-1.26.11+-00ADD8?style=flat&logo=go)](https://golang.org/)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat&logo=go)](https://golang.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-TimescaleDB-316192?style=flat&logo=postgresql)](https://www.timescale.com/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -45,7 +45,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 
 ### Prerequisites
 
-- **Go 1.26.11+** (pure Go build; no CGO required for SQLite)
+- **Go 1.27+** (pure Go build; no CGO required for SQLite)
 - **PostgreSQL 17+** with **TimescaleDB** extension (local or remote)
 - **Sol-Ark inverter(s)** connected via USB
 - **Linux system** (tested on Debian / Raspberry Pi OS & Ubuntu)
