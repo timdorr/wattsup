@@ -1,0 +1,6 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.json",
+  "compilerOptions": { "types": ["@reduxjs/waypoint/authoring", "vite/client"] },
+  "include": ["routes", "app", "store.ts", "waypoint.d.ts"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}

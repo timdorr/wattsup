@@ -1,0 +1,125 @@
+import { describe, expect, test } from 'vitest'
+
+import { type Metric, readings } from './measurements.ts'
+import { parseSite, readSite } from './site.ts'
+
+const site = readSite('site.example.json')
+
+function sweep(device: number, time = 0): Metric[] {
+  const raw = new Map([
+    [178, 110],
+    [169, 0],
+    [186, 1000],
+    [187, 200],
+    [188, 0],
+    [190, -100],
+    [184, 65],
+  ])
+
+  return Array.from(raw, ([register_address, value], i) => ({
+    time: new Date(time + i * 50),
+    device_id: device,
+    register_address,
+    value,
+  }))
+}
+
+function samples() {
+  return [1, 2, 3, 4].flatMap((device) => sweep(device, device * 500))
+}
+
+describe('site measurements', () => {
+  test('sums separate contributions, correcting units just once and preserving zero', () => {
+    const rows = samples()
+    const raw = structuredClone(rows)
+
+    const last = readings(site, rows, 0).at(-1)
+
+    expect(last).toEqual({
+      at: 2300,
+      solar: 4800,
+      home: 4400,
+      battery: -400,
+      grid: 0,
+      soc: 65,
+      utility: null,
+      backup: false,
+    })
+    expect(rows).toEqual(raw)
+  })
+
+  test('uses signed watts per unit and only enabled PV inputs', () => {
+    const profile = structuredClone(site)
+    profile.solar.inputs = [{ device: 2, registers: [187] }]
+    profile.battery.wattsPerUnit = -1
+
+    const rows = samples()
+    for (const row of rows) {
+      if (row.register_address === 169) row.value = -7
+    }
+
+    expect(readings(profile, rows, 0).at(-1)).toMatchObject({
+      solar: 200,
+      grid: -280,
+      battery: 400,
+    })
+  })
+
+  test('uses the latest copy of a shared meter once, and capacity-weights independent banks', () => {
+    const profile = structuredClone(site)
+    profile.home.meters = [[1, 2, 3, 4]]
+    profile.soc.banks = [
+      { devices: [1, 2], usableKwh: 10 },
+      { devices: [3, 4], usableKwh: 30 },
+    ]
+
+    const rows = samples()
+    for (const row of rows) {
+      if (row.register_address === 178 && row.device_id === 4) row.value = 25
+      if (row.register_address === 184) row.value = row.device_id <= 2 ? 10 : 90
+    }
+
+    expect(readings(profile, rows, 0).at(-1)).toMatchObject({ home: 250, soc: 70 })
+  })
+
+  test('missing PV does not erase independent measurements', () => {
+    const rows = samples().filter((row) => row.device_id !== 2 || row.register_address !== 187)
+
+    expect(readings(site, rows, 0).at(-1)).toMatchObject({
+      solar: null,
+      home: 4400,
+      grid: 0,
+      battery: -400,
+    })
+  })
+
+  test('ages out a device without inventing a partial sum or a device alert', () => {
+    const rows = [...sweep(1), ...sweep(2, 3000), ...sweep(3, 3400), ...sweep(4, 3800)]
+
+    expect(readings(site, rows, 3000).at(-1)).toMatchObject({
+      solar: null,
+      home: null,
+      grid: null,
+      battery: null,
+      soc: 65,
+    })
+
+    expect(
+      readings(
+        site,
+        rows.filter((row) => row.register_address === 184),
+        0,
+      ),
+    ).toEqual([])
+  })
+
+  test('rejects double-counting and unspecified relative capacities at startup', () => {
+    const profile = structuredClone(site)
+    profile.soc.banks = [{ devices: [1] }, { devices: [2] }]
+    expect(() => parseSite(profile)).toThrow(/capacities/)
+
+    profile.soc.banks = [{ devices: [1] }]
+    profile.home.meters = [[1, 2], [1]]
+    expect(() => parseSite(profile)).toThrow(/Repeated/)
+  })
+})

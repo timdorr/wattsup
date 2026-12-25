@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env*
+site.json
+.state/
+playwright-report/
+test-results/
+
+deploy/environment
+tokens

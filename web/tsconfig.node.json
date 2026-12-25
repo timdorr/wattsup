@@ -1,0 +1,11 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.node.json",
+  "compilerOptions": {
+    "outDir": "./node_modules/.cache/node-types",
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2024", "DOM"],
+    "erasableSyntaxOnly": true
+  },
+  "include": ["*.ts", "server", "tests"],
+  "exclude": ["waypoint.d.ts", "store.ts"]
+}

@@ -1,0 +1,16 @@
+{
+  "timeZone": "UTC",
+  "solar": {
+    "wattsPerUnit": 1,
+    "inputs": [
+      { "device": 1, "registers": [186, 187, 188] },
+      { "device": 2, "registers": [186, 187, 188] },
+      { "device": 3, "registers": [186, 187, 188] },
+      { "device": 4, "registers": [186, 187, 188] }
+    ]
+  },
+  "home": { "register": 178, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
+  "grid": { "register": 169, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
+  "battery": { "register": 190, "wattsPerUnit": 1, "meters": [[1], [2], [3], [4]] },
+  "soc": { "register": 184, "banks": [{ "devices": [1, 2, 3, 4] }] }
+}
