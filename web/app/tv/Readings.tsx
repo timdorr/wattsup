@@ -1,0 +1,156 @@
+import type { Snapshot } from '../../model'
+
+import { Icon } from './icons'
+
+const colors = {
+  Solar: 'text-solar',
+  Home: 'text-home',
+  Battery: 'text-battery',
+  Grid: 'text-grid',
+}
+
+type Channel = keyof typeof colors
+
+function direction(name: Channel, watts: number) {
+  if (!watts) return 'Idle'
+
+  switch (name) {
+    case 'Solar':
+      return 'Generating'
+    case 'Home':
+      return 'Consuming'
+    case 'Battery':
+      return watts > 0 ? 'Discharging' : 'Charging'
+    case 'Grid':
+      return watts > 0 ? 'Importing' : 'Exporting'
+  }
+}
+
+function lastValue(name: Channel, watts: number | null) {
+  if (watts === null) return 'No reading'
+
+  let label = 'Last'
+  if (watts !== 0 && name === 'Battery') label += watts > 0 ? ' discharge' : ' charge'
+  if (watts !== 0 && name === 'Grid') label += watts > 0 ? ' import' : ' export'
+
+  return `${label} ${kilowatts(watts)} kW`
+}
+
+function kilowatts(watts: number) {
+  return (Math.abs(watts) / 1000).toFixed(1)
+}
+
+interface TileProps {
+  name: Channel
+  watts: number | null
+  stale: boolean
+  down?: boolean
+  unknown?: boolean
+  lastDown?: string | null
+  backup?: boolean
+}
+
+function Value({ watts, down, unknown, stale }: TileProps) {
+  if (down) return <span className="text-power text-outage">Down</span>
+
+  if (watts === null || stale) {
+    if (unknown) {
+      return <span className="text-unknown tracking-[-0.03em] text-warning">Unknown</span>
+    }
+
+    return <span className="ml-5 text-missing tracking-[-0.02em] text-muted">N/A</span>
+  }
+
+  return (
+    <span className="flex items-baseline gap-24">
+      <span className="text-power">{kilowatts(watts)}</span>
+      <span className="font-sans text-unit font-normal tracking-[-0.02em] text-muted">kW</span>
+    </span>
+  )
+}
+
+function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TileProps) {
+  if (down && backup) return <strong className="font-heading text-ink">On backup</strong>
+  if (down) return 'Grid outage'
+
+  if (unknown && lastDown) {
+    return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
+  }
+
+  if (stale) return <span className="text-muted">{lastValue(name, watts)}</span>
+  if (watts === null) return 'No reading'
+
+  return direction(name, watts)
+}
+
+function Tile(props: TileProps) {
+  const { name, watts, down, unknown, stale } = props
+  const showUnknown = unknown && !stale && watts !== null
+
+  return (
+    <section
+      className="border-l-[0.1rem] border-line pl-40 first:border-0 first:pl-2
+        narrow:odd:border-0 narrow:odd:pl-0"
+    >
+      <h2
+        className={`flex h-40 items-center gap-14 pb-4 font-heading text-title font-bold
+          ${down ? 'text-outage' : colors[name]}`}
+      >
+        <Icon name={name} className="size-40" />
+        {name}
+
+        {showUnknown && <span className="text-legend text-warning">Unknown</span>}
+      </h2>
+
+      <div
+        className="-ml-5 flex h-128 items-center pb-5
+          font-number font-bold tabular-nums tracking-[-0.25rem]"
+      >
+        <Value {...props} />
+      </div>
+
+      <div
+        className="flex h-40 items-center whitespace-nowrap
+          text-detail tracking-[-0.008em] text-label"
+      >
+        <Detail {...props} />
+      </div>
+    </section>
+  )
+}
+
+export function Readings({
+  snapshot,
+  stale,
+  clock,
+}: {
+  snapshot: Snapshot
+  stale: boolean
+  clock: Intl.DateTimeFormat
+}) {
+  const { grid, reading } = snapshot
+  const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
+
+  return (
+    <div
+      className="grid grid-cols-[423fr_463fr_462fr_444fr] border-b-[0.1rem] border-line pt-39 pb-32
+        narrow:grid-cols-2 narrow:gap-y-32"
+    >
+      <Tile name="Solar" watts={reading?.solar ?? null} stale={stale} />
+
+      <Tile name="Home" watts={reading?.home ?? null} stale={stale} />
+
+      <Tile name="Battery" watts={reading?.battery ?? null} stale={stale} />
+
+      <Tile
+        name="Grid"
+        watts={reading?.grid ?? null}
+        stale={stale}
+        down={!stale && grid.state === 'down'}
+        unknown={stale || grid.state === 'unknown'}
+        lastDown={grid.since === null ? null : lastDown}
+        backup={grid.backup}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/manrope/latin-700.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-700.css';
+
+@theme {
+  --color-canvas: #0d141e;
+  --color-ink: #f2f6fa;
+  --color-label: #cbd5e1;
+  --color-muted: #a8b8cb;
+  --color-line: #2d3b4b;
+  --color-solar: #ffc357;
+  --color-home: #79baff;
+  --color-battery: #5bdfba;
+  --color-grid: #bd9aff;
+  --color-outage: #ff8b7f;
+  --color-warning: #ffca73;
+
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Manrope', sans-serif;
+  --font-number: 'IBM Plex Sans', sans-serif;
+
+  --text-badge: 1.25rem;
+  --text-caption: 1.5rem;
+  --text-legend: 1.75rem;
+  --text-detail: 2rem;
+  --text-title: 2.25rem;
+  --text-total: 2.4375rem;
+  --text-brand: 2.875rem;
+  --text-unit: 2.9375rem;
+  --text-percent: 3.5625rem;
+  --text-unknown: 5.125rem;
+  --text-missing: 5.875rem;
+  --text-power: 7.4375rem;
+
+  /* One spacing unit is one pixel on a 1080p screen. */
+  --spacing: 0.0625rem;
+}
+
+@custom-variant narrow {
+  @media (max-aspect-ratio: 4/3) {
+    @slot;
+  }
+}
+
+@layer base {
+  html {
+    font-size: min(100vw / 120, 100dvh / 67.5);
+    background: var(--color-canvas);
+  }
+
+  @media (max-aspect-ratio: 4/3) {
+    html {
+      font-size: min(100vw / 55, 16px);
+    }
+  }
+}
