@@ -33,16 +33,69 @@ resolve a grid outage. A stale or conflicting utility signal makes grid status
 unknown while preserving the open incident and the last confirmed loss time.
 Recovery messages qualify outage durations if coverage was interrupted.
 
+### When the dashboard says Online
+
+The API reports `grid_state: "up"` for both a verified connection and an inference.
+The evaluator tracks the distinction internally in `grid.evidence`. It never sends a
+grid alert from inference, and a confirmed outage can only be resolved by verified
+restoration.
+
+- **Verified** means an independent utility indication reports presence. Zero
+  exchange is compatible with this state. A down indication must remain valid for
+  `LOSS_MS` to confirm an outage. The existing outage stays open during the
+  `RESTORE_MS` confirmation period.
+- **Inferred** means sustained import or export at a known utility meter. This
+  indicates connectivity at the time of exchange. It cannot establish continuity
+  of service through a later period of zero exchange.
+- **Unknown** means there is insufficient evidence. Intentional isolation, conflicting
+  indications, simultaneous meaningful exchange and an asserted grid loss, or a
+  stale site feed cancel pending confirmations. If an outage was already open,
+  its start and last confirmation remain available through the unknown interval.
+
+Only enable inference after verifying that the configured exchange measurement
+represents the utility connection. A generator, another inverter or a meter on
+an isolated branch can also show power. Confirm the meter location, scaling
+and flow direction against a known reference under ordinary operation.
+
+Omit `exchange` from the private site profile to disable inference. To opt in,
+add this top-level setting. An empty object uses the same defaults.
+
+```json
+{
+  "exchange": { "minimumW": 100, "confirmMs": 3000, "holdMs": 90000 }
+}
+```
+
+The site total must reach `minimumW` in absolute watts and stay in the same
+direction for `confirmMs`. A new observation of another measurement never
+counts as a new grid reading. Missing, reversed or quieter flow breaks a
+candidate run, as does a gap longer than the 2.5-second alignment window.
+The example threshold is ten increments at the calibrated 10 W resolution.
+Treat it as a starting noise guard and check your own meter's residuals.
+
+After confirmation, a fresh meter can return to zero or change direction.
+Only a sustained run refreshes the hold. Online expires after `holdMs` from
+the last qualifying meter timestamp, or when meter data exceeds `STALE_MS`,
+whichever comes first. Inference starts over after restart.
+
 ### Utility signal
 
 Register 169 measures exchange. A zero reading or a zero sum over a window can
 also occur with balanced loads, opposing flows or an intentionally isolated inverter.
 Neither battery discharge nor stopped exports establish a utility failure.
 
-The sample profile has no verified utility input. It leaves `utility` unknown and
-`backup` false. The demo and tests exercise both signals. To enable real detection,
-first obtain one timestamped, read-only utility-presence or grid-loss indication
-that distinguishes loss upstream of the isolation relay from intentional isolation.
+The seven configured registers contain no independent utility or backup status.
+The adapter leaves `utility` null and `backup` false. The
+[Sol-Ark V1.4 register map mirror](https://github.com/chuyskywalker/solark-esphome/blob/main/doc.md)
+identifies register 169 as signed grid power, positive for purchases and negative
+for sales. Retain the [calibrated site multiplier](measurements.md) where verified.
+The same document lists grid frequency at 79 (0.01 Hz), grid-side voltages at
+150 to 152 (0.1 V) and relay state at 194. These are investigation leads.
+An open relay alone cannot distinguish utility loss from intentional isolation.
+
+To enable real detection, obtain one timestamped read-only utility-presence or
+grid-loss signal upstream of the isolation relay. Confirm its behavior when a
+sensor is offline, the inverter is isolated or another source supplies backup.
 
 1. Verify the exact hardware and firmware semantics with the manufacturer. Check
    existing records or a separately recorded utility-side feed against an independent
@@ -57,7 +110,7 @@ that distinguishes loss upstream of the isolation relay from intentional isolati
 ## Slack handoff
 
 Leave `DELIVERY=dry-run` during validation. The service records transitions in the
-local journal and queues no outbound messages. Demo mode never sends alerts.
+local journal and queues no outbound messages.
 Run `pnpm test` from `web/` for the local webhook and deterministic incident tests.
 
 1. Inventory existing rules and delivery routes, including no-data, error and

@@ -12,7 +12,8 @@ export interface Values {
 
 export interface Reading extends Values {
   at: number
-  utility: 'up' | 'down' | null
+  gridAt?: number | null
+  utility: 'up' | 'down' | 'isolated' | 'conflict' | null
   backup: boolean
 }
 
@@ -20,6 +21,15 @@ export interface Bucket extends Values {
   at: number
   min: Values
   max: Values
+  measuredAt?: Partial<Record<keyof Values, number>>
+}
+
+export interface PowerPoint {
+  at: number
+  solar: number | null
+  home: number | null
+  imported: number | null
+  exported: number | null
 }
 
 export interface Today {
@@ -31,6 +41,7 @@ export interface Today {
 }
 
 export interface Grid {
+  evidence: 'verified' | 'inferred' | 'unknown'
   state: 'up' | 'down' | 'unknown'
   since: number | null
   lastDown: number | null
@@ -51,7 +62,8 @@ export interface Snapshot {
   timeZone: string
   staleMs: number
   now: number
-  demo: boolean
+  dailyPower: PowerPoint[]
+  chartGapMs: number
 }
 
 // Connections start with a full window. Later events include only changed

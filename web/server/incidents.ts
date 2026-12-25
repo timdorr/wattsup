@@ -5,6 +5,8 @@ import type { Grid, Reading } from '../model.ts'
 import { rangeSpec } from '../ranges.ts'
 
 import { createDelivery, type Outbox } from './delivery.ts'
+import { skewMs } from './measurements.ts'
+import type { Site } from './site.ts'
 
 export const defaultWindows = {
   lossMs: 3_000,
@@ -19,6 +21,7 @@ interface Options {
   staleMs: number
   stateDirectory: string
   webhook?: string
+  exchange?: Site['exchange']
   windows?: Partial<typeof defaultWindows>
 }
 
@@ -52,6 +55,54 @@ function duration(ms: number) {
   return minutes === 1 ? '1 minute' : `${minutes} minutes`
 }
 
+// A positive-only fallback for a verified utility meter. This intentionally
+// has no incident or delivery state and starts unconfirmed after a restart.
+function exchangeEvidence({ exchange, staleMs }: Options) {
+  let lastMeter = -Infinity
+  let confirmed = -Infinity
+  let direction = 0
+  let since = 0
+
+  function reset() {
+    confirmed = -Infinity
+    direction = 0
+  }
+
+  function observe(reading: Reading, now: number) {
+    const at = reading.gridAt === undefined ? reading.at : reading.gridAt
+    if (!exchange || reading.grid === null || at === null || at > now || now - at > staleMs) {
+      direction = 0
+      return false
+    }
+
+    const meaningful = Math.abs(reading.grid) >= exchange.minimumW
+    if (at <= lastMeter) return meaningful
+
+    // Two isolated spikes on opposite sides of a missed sweep are not
+    // sustained flow. A longer gap invalidates a prior confirmation too.
+    if (at - lastMeter > staleMs) reset()
+    else if (at - lastMeter > skewMs) direction = 0
+    lastMeter = at
+
+    // A polarity reversal, a missing meter or a quiet observation breaks
+    // the candidate run. Only another sustained run can extend the hold.
+    const sign = meaningful ? Math.sign(reading.grid) : 0
+    if (sign !== direction) {
+      direction = sign
+      since = at
+    }
+
+    if (direction && at - since >= exchange.confirmMs) confirmed = at
+    return meaningful
+  }
+
+  function online(now: number) {
+    return exchange && now - lastMeter <= staleMs && now - confirmed <= exchange.holdMs
+  }
+
+  return { observe, reset, online }
+}
+
 export function createMonitor(options: Options) {
   const { site, staleMs, stateDirectory } = options
   const windows = { ...defaultWindows, ...options.windows }
@@ -68,6 +119,7 @@ export function createMonitor(options: Options) {
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 })
   const path = join(stateDirectory, 'incidents.json')
   const state = load(path)
+  const exchange = exchangeEvidence(options)
 
   function save() {
     // Commit the incident and corresponding pending delivery together.
@@ -77,7 +129,7 @@ export function createMonitor(options: Options) {
 
   // Partial confirmations require continuous observation. Start them over on restart.
   let recoveringFrom: number | null = null
-  let utility: Reading['utility'] = null
+  let utility: 'up' | 'down' | null = null
   let utilitySince = 0
   let backup = false
 
@@ -125,14 +177,20 @@ export function createMonitor(options: Options) {
     recoveringFrom = null
   }
 
-  function checkGrid(reading: Reading) {
-    if (utility !== reading.utility) {
-      utility = reading.utility
+  function checkGrid(reading: Reading, now: number) {
+    const flowing = exchange.observe(reading, now)
+    const signal = reading.utility
+    const outage = state.outage
+    if (signal || reading.backup || outage) exchange.reset()
+
+    const conflict = (signal === 'down' && flowing) || (signal === 'up' && reading.backup)
+    const verified = !conflict && (signal === 'up' || signal === 'down') ? signal : null
+    if (utility !== verified) {
+      utility = verified
       utilitySince = reading.at
     }
 
     backup = reading.backup && utility === 'down'
-    const outage = state.outage
     if (!utility) {
       if (outage) outage.interrupted = true
       return
@@ -194,6 +252,7 @@ export function createMonitor(options: Options) {
     if (lostCoverage) {
       recoveringFrom = null
       utility = null
+      exchange.reset()
       hasFreshData = false
       if (state.outage) state.outage.interrupted = true
     }
@@ -202,7 +261,7 @@ export function createMonitor(options: Options) {
       state.lastGood = next.at
       hasFreshData = true
       recoverData(next.at)
-      checkGrid(next)
+      checkGrid(next, now)
     } else {
       const opened = !awaitingSource && openDataIncident(now)
       if (!firstTick && !lostCoverage && !opened && !resumed) return
@@ -216,9 +275,14 @@ export function createMonitor(options: Options) {
     const { outage, unavailableSince, lastGood } = state
     const fresh = lastGood !== null && now - lastGood <= staleMs
     let grid: Grid['state'] = 'unknown'
+    let evidence: Grid['evidence'] = 'unknown'
     if (fresh && utility) {
       if (outage) grid = 'down'
       else if (utility === 'up') grid = 'up'
+      if (grid !== 'unknown') evidence = 'verified'
+    } else if (fresh && !outage && exchange.online(now)) {
+      grid = 'up'
+      evidence = 'inferred'
     }
 
     const outages = state.completed.filter(
@@ -228,6 +292,7 @@ export function createMonitor(options: Options) {
 
     return {
       state: grid,
+      evidence,
       since: outage?.start ?? null,
       lastDown: outage?.lastDown ?? null,
       backup: grid === 'down' && backup,

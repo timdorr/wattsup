@@ -1,5 +1,6 @@
 {
   "timeZone": "UTC",
+  "exchange": { "minimumW": 100, "confirmMs": 3000, "holdMs": 90000 },
   "thresholds": {
     "homeW": [10000, 17500, 25000],
     "socPct": [20, 50]

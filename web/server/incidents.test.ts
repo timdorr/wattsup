@@ -9,18 +9,20 @@ import { createMonitor } from './incidents.ts'
 
 const noon = Date.parse('2026-01-15T12:00:00Z')
 const at = (seconds: number) => noon + seconds * 1000
+const exchange = { minimumW: 100, confirmMs: 3000, holdMs: 90_000 }
 
 let directory: string
 let monitor: ReturnType<typeof createMonitor>
 const messages: string[] = []
 
-function start(webhook?: string) {
+function start(webhook?: string, meter?: typeof exchange) {
   monitor?.close()
   monitor = createMonitor({
     site: 'Home',
     timeZone: 'UTC',
     staleMs: 8_000,
     stateDirectory: directory,
+    exchange: meter,
     webhook,
   })
 }
@@ -73,6 +75,108 @@ test('zero exchange and battery discharge say nothing about utility presence', (
   observe(28, 28, null)
   expect(observe(29, 31, 'down').since).toBeNull()
   expect(messages).toEqual([])
+})
+
+function flow(second: number, grid: number | null, utility: Reading['utility'] = null) {
+  const row = { ...sample(second, utility), grid, gridAt: at(second) }
+  monitor.observe(row, row.at)
+  return monitor.status(row.at)
+}
+
+test('only a configured utility meter can imply a connection', () => {
+  for (let i = 0; i < 10; i++) expect(flow(i, 5000).state).toBe('unknown')
+  expect(flow(10, 0, 'up')).toMatchObject({ state: 'up', evidence: 'verified' })
+  expect(flow(11, null, 'up').state).toBe('up')
+})
+
+test.each([100, -100])(
+  'sustained %i watts confirms and ages out on a balanced grid',
+  (watts) => {
+    start(undefined, exchange)
+
+    for (let i = 0; i < 3; i++) expect(flow(i, watts).state).toBe('unknown')
+    expect(flow(3, watts)).toMatchObject({ state: 'up', evidence: 'inferred' })
+
+    for (let i = 4; i <= 93; i++) expect(flow(i, 0).state).toBe('up')
+    expect(flow(94, 0)).toMatchObject({ state: 'unknown', evidence: 'unknown', since: null })
+    expect(messages).toEqual([])
+  },
+)
+
+test('noise, changes of direction and missing data restart pending confirmation', () => {
+  start(undefined, exchange)
+  const readings = [99, -99, 99, -99, 100, 500, -500, -100, null, -500, -500, -500]
+  readings.forEach((watts, i) => expect(flow(i, watts).state).toBe('unknown'))
+  expect(flow(12, -500).state).toBe('up')
+
+  // An isolated spike must not refresh the hold period.
+  for (let i = 13; i <= 102; i++) flow(i, i === 80 ? 2000 : 10)
+  expect(flow(103, 0).state).toBe('unknown')
+})
+
+test('new non-meter observations cannot confirm or indefinitely retain an inference', () => {
+  start(undefined, exchange)
+  for (let i = 0; i <= 4; i++) {
+    monitor.observe({ ...sample(i, null), grid: 3000, gridAt: at(0) }, at(i))
+  }
+  expect(monitor.status(at(4)).state).toBe('unknown')
+
+  expect(flow(5, 3000).state).toBe('unknown')
+  for (let i = 6; i <= 8; i++) flow(i, 3000)
+  expect(monitor.status(at(8)).evidence).toBe('inferred')
+  for (let i = 9; i <= 17; i++) flow(i, null)
+  expect(monitor.status(at(17)).state).toBe('unknown')
+  expect(flow(18, 1000).state).toBe('unknown')
+})
+
+test('stale data clears inference and requires fresh reconfirmation', () => {
+  start(undefined, exchange)
+  for (let i = 0; i <= 3; i++) flow(i, 3000)
+  expect(monitor.status(at(3)).state).toBe('up')
+
+  monitor.observe(null, at(12))
+  expect(monitor.status(at(12)).state).toBe('unknown')
+  expect(flow(13, 3000).state).toBe('unknown')
+  expect(flow(14, 0).state).toBe('unknown')
+  expect(messages).toEqual([])
+})
+
+test.each(['conflict', 'isolated', 'down'] as const)(
+  '%s with simultaneous utility exchange clears inference without opening an outage',
+  (signal) => {
+    start(undefined, exchange)
+    for (let i = 0; i <= 3; i++) flow(i, 2000)
+    expect(monitor.status(at(3)).state).toBe('up')
+
+    for (let i = 4; i < 12; i++) {
+      expect(flow(i, 2000, signal)).toMatchObject({ state: 'unknown', since: null })
+    }
+    expect(flow(12, 0).state).toBe('unknown')
+    expect(messages).toEqual([])
+  },
+)
+
+test('exchange cannot resolve an outage even after a data incident recovers', () => {
+  start(undefined, exchange)
+  expect(observe(0, 3, 'down').state).toBe('down')
+  monitor.observe(null, at(33))
+  start(undefined, exchange)
+
+  for (let i = 34; i <= 50; i++) flow(i, 1000)
+  expect(monitor.status(at(50))).toMatchObject({
+    state: 'unknown',
+    since: at(0),
+    unavailableSince: null,
+  })
+  expect(messages).toHaveLength(3)
+
+  expect(observe(51, 60, 'up').since).toBe(at(0))
+  expect(observe(61, 61, 'up')).toMatchObject({
+    state: 'up',
+    evidence: 'verified',
+    since: null,
+  })
+  expect(messages).toHaveLength(4)
 })
 
 test('distinct observations confirm loss and restoration at the first reliable timestamps', () => {

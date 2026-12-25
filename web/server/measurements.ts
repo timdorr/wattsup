@@ -52,6 +52,7 @@ function aggregate(
   cutoff: number,
 ): Reading | null {
   let at = -Infinity
+  let gridAt: number | null = null
   let hasPowerInput = false
 
   function total(name: keyof Groups) {
@@ -85,6 +86,9 @@ function aggregate(
 
     if (!complete) return null
 
+    // A later PV or SOC observation can advance the frame without a new
+    // grid observation. It must never advance a connectivity confirmation.
+    if (name === 'grid') gridAt = measured
     at = Math.max(at, measured)
     return name === 'soc' ? sum : Math.round(sum)
   }
@@ -97,8 +101,9 @@ function aggregate(
 
   if (!hasPowerInput || !Number.isFinite(at)) return null
 
-  // No utility-presence or backup signal exists in the seven power/SOC registers.
-  return { at, solar, home, battery, grid, soc, utility: null, backup: false }
+  // These seven registers have no independent utility or backup status.
+  // Only the incident evaluator may infer connectivity from sustained exchange.
+  return { at, solar, home, battery, grid, gridAt, soc, utility: null, backup: false }
 }
 
 // Rows must be ordered by measurement time, including the skew window before

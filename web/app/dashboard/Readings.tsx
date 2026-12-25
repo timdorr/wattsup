@@ -48,6 +48,7 @@ interface TileProps {
   stale: boolean
   down?: boolean
   unknown?: boolean
+  online?: boolean
   lastDown?: string | null
   backup?: boolean
 }
@@ -108,6 +109,13 @@ function Tile(props: TileProps) {
         <Icon name={name} className="size-40" />
         {name}
 
+        {props.online && (
+          <span className="flex items-center gap-8 text-legend text-reading-green narrow:text-caption">
+            <span className="size-10 rounded-full bg-current" />
+            Online
+          </span>
+        )}
+
         {showUnknown && (
           <span className="text-legend text-warning narrow:text-caption">Unknown</span>
         )}
@@ -159,6 +167,7 @@ export function Readings({
         name="Grid"
         watts={reading?.grid ?? null}
         {...shared}
+        online={!stale && grid.state === 'up'}
         down={!stale && grid.state === 'down'}
         unknown={stale || grid.state === 'unknown'}
         lastDown={grid.since === null ? null : lastDown}

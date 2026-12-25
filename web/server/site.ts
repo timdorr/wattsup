@@ -65,6 +65,15 @@ const thresholds = v.pipe(
 const profile = v.strictObject({
   timeZone: v.string(),
   thresholds: v.optional(thresholds),
+  chartGapMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(60_000))),
+  // Only enable this for a meter known to measure exchange with the utility.
+  exchange: v.optional(
+    v.strictObject({
+      minimumW: v.optional(watt, 100),
+      confirmMs: v.optional(v.pipe(v.number(), v.safeInteger(), v.gtValue(0)), 3_000),
+      holdMs: v.optional(v.pipe(v.number(), v.safeInteger(), v.gtValue(0)), 90_000),
+    }),
+  ),
   solar: v.strictObject({
     wattsPerUnit,
     inputs: v.pipe(

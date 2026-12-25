@@ -41,11 +41,20 @@ describe('site measurements', () => {
       home: 4400,
       battery: -400,
       grid: 0,
+      gridAt: 2050,
       soc: 65,
       utility: null,
       backup: false,
     })
     expect(rows).toEqual(raw)
+  })
+
+  test('a newer PV frame cannot make the previous grid observation new', () => {
+    const rows = samples()
+    const next = sweep(1, 2900).filter((row) => row.register_address === 186)
+
+    const frames = readings(site, [...rows, ...next], 0)
+    expect(frames.at(-1)).toMatchObject({ at: 3000, gridAt: 2050, grid: 0 })
   })
 
   test('uses signed watts per unit and only enabled PV inputs', () => {
@@ -121,5 +130,20 @@ describe('site measurements', () => {
     profile.soc.banks = [{ devices: [1] }]
     profile.home.meters = [[1, 2], [1]]
     expect(() => parseSite(profile)).toThrow(/Repeated/)
+  })
+
+  test('meter inference is opt-in and display interpolation has a hard upper bound', () => {
+    const { exchange, ...legacy } = site
+    expect(parseSite(legacy).exchange).toBeUndefined()
+    expect(parseSite({ ...legacy, exchange: {} }).exchange).toEqual(exchange)
+
+    for (const bad of [{ minimumW: 0 }, { confirmMs: -1 }, { holdMs: Infinity }]) {
+      expect(() => parseSite({ ...site, exchange: bad })).toThrow()
+    }
+
+    expect(parseSite({ ...site, chartGapMs: 60_000 }).chartGapMs).toBe(60_000)
+    for (const chartGapMs of [60_001, -1, 0, 0.5]) {
+      expect(() => parseSite({ ...site, chartGapMs })).toThrow()
+    }
   })
 })
