@@ -1,0 +1,105 @@
+@import 'tailwindcss';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/manrope/latin-700.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-700.css';
+
+@theme {
+  --color-canvas: #0d141e;
+  --color-ink: #f2f6fa;
+  --color-label: #cbd5e1;
+  --color-muted: #a8b8cb;
+  --color-line: #2d3b4b;
+  --color-solar: #ffc357;
+  --color-home: #79baff;
+  --color-battery: #5bdfba;
+  --color-grid: #bd9aff;
+  --color-outage: #ff8b7f;
+  --color-warning: #ffca73;
+
+  --color-reading-neutral: #a8b8cb;
+  --color-reading-orange: #ffad66;
+  --color-reading-yellow: #ffdd72;
+  --color-reading-lime: #baed88;
+  --color-reading-green: #64e5a0;
+  --color-reading-cyan: #63dbff;
+  --color-reading-red: #ff8987;
+  --color-reading-mint: #a5f3dd;
+  --color-reading-lemon: #fff4ad;
+
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Manrope', sans-serif;
+  --font-number: 'IBM Plex Sans', sans-serif;
+
+  --text-badge: 1.25rem;
+  --text-scale: 1.4375rem;
+  --text-tick: 1.625rem;
+  --text-meta: 1.875rem;
+  --text-banner: 2.5rem;
+  --text-clock: 2.1875rem;
+  --text-caption: 1.5rem;
+  --text-legend: 1.75rem;
+  --text-detail: 2rem;
+  --text-title: 2.25rem;
+  --text-total: 2.4375rem;
+  --text-brand: 2.875rem;
+  --text-unit: 2.9375rem;
+  --text-percent: 3.5625rem;
+  --text-unknown: 5.125rem;
+  --text-missing: 5.875rem;
+  --text-power: 7.4375rem;
+
+  /* One spacing unit is one pixel on a 1080p screen. */
+  --spacing: 0.0625rem;
+}
+
+@custom-variant narrow {
+  @media (max-width: 959px), (orientation: portrait) {
+    @slot;
+  }
+}
+
+@custom-variant phone (@media (max-width: 679px));
+
+@layer base {
+  html {
+    /* Size the 16:9 instrument to the viewport. In shallow windows keep
+       the text readable and allow scrolling below the fold. */
+    font-size: max(8px, min(100vw / 120, 100dvh / 67.5));
+    background: var(--color-canvas);
+    color-scheme: dark;
+
+    /* Use the extra height in taller desktop windows for the plots. */
+    --spare: clamp(0px, 100dvh - 67.5rem, 26rem);
+    --plot-height: calc(11.25rem + 0.4 * var(--spare));
+    --level-height: calc(6.875rem + 0.35 * var(--spare));
+    --total-gap: calc(1.6875rem + 0.13 * var(--spare));
+
+    @variant narrow {
+      font-size: 100%;
+      --spacing: 0.03125rem;
+      --plot-height: clamp(8rem, 32vw, 12rem);
+      --level-height: clamp(4.5rem, 23vw, 6.25rem);
+      --total-gap: 0.875rem;
+
+      --text-badge: 0.625rem;
+      --text-scale: 0.75rem;
+      --text-tick: 0.8125rem;
+      --text-caption: 0.8125rem;
+      --text-legend: 0.9375rem;
+      --text-meta: 0.875rem;
+      --text-detail: 1rem;
+      --text-clock: clamp(0.875rem, 4vw, 1.125rem);
+      --text-title: 1.0625rem;
+      --text-banner: 1.25rem;
+      --text-total: 1.3125rem;
+      --text-brand: clamp(1.125rem, 5vw, 1.5rem);
+      --text-unit: 1.1875rem;
+      --text-percent: 2.125rem;
+      --text-unknown: clamp(1.75rem, 8.5vw, 2rem);
+      --text-missing: 2.5rem;
+      --text-power: clamp(2.5rem, 12vw, 3.0625rem);
+    }
+  }
+}

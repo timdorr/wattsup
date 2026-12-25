@@ -9,9 +9,9 @@ type Inputs = {}
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps
 
-declare module './routes/tv.tsx' {
+declare module './routes/dashboard.tsx' {
   namespace Route {
-    type Module = typeof import('./routes/tv.tsx')
+    type Module = typeof import('./routes/dashboard.tsx')
     type Actions = W.RouteActions<Module>
 
     export type { LoaderArgs, ActionArgs, Middleware, MiddlewareArgs, PendingProps, ErrorBoundaryProps }

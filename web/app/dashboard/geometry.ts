@@ -1,4 +1,4 @@
-import { bucketMs, type Bucket, type Values } from '../../model'
+import type { Bucket, Values } from '../../model'
 
 // Keep the representative trend and draw each bucket's extrema at its own x.
 // A missing sample ends both the stroke and the fill at the same point.
@@ -8,6 +8,7 @@ export function trace(
   x: (at: number) => number,
   y: (value: number) => number,
   floor: number,
+  bucketMs: number,
 ) {
   let line = ''
   let fill = ''

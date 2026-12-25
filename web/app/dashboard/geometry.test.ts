@@ -17,6 +17,7 @@ function plot(history: Bucket[]) {
     (at) => at / 1000,
     (watts) => 50 - watts,
     100,
+    20_000,
   )
 }
 

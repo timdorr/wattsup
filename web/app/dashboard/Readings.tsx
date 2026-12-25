@@ -1,4 +1,5 @@
 import type { Snapshot } from '../../model'
+import { powerColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
 
@@ -42,6 +43,7 @@ function kilowatts(watts: number) {
 
 interface TileProps {
   name: Channel
+  thresholds: Thresholds
   watts: number | null
   stale: boolean
   down?: boolean
@@ -50,7 +52,7 @@ interface TileProps {
   backup?: boolean
 }
 
-function Value({ watts, down, unknown, stale }: TileProps) {
+function Value({ watts, down, unknown, stale, name, thresholds }: TileProps) {
   if (down) return <span className="text-power text-outage">Down</span>
 
   if (watts === null || stale) {
@@ -62,8 +64,13 @@ function Value({ watts, down, unknown, stale }: TileProps) {
   }
 
   return (
-    <span className="flex items-baseline gap-24">
-      <span className="text-power">{kilowatts(watts)}</span>
+    <span className="flex items-baseline gap-24 narrow:gap-14">
+      <span
+        className={`text-power transition-colors duration-300 motion-reduce:transition-none
+          ${powerColor(name, watts, thresholds)}`}
+      >
+        {kilowatts(watts)}
+      </span>
       <span className="font-sans text-unit font-normal tracking-[-0.02em] text-muted">kW</span>
     </span>
   )
@@ -77,7 +84,8 @@ function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TilePro
     return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
   }
 
-  if (stale) return <span className="text-muted">{lastValue(name, watts)}</span>
+  if (stale)
+    return <span className="text-muted narrow:text-meta">{lastValue(name, watts)}</span>
   if (watts === null) return 'No reading'
 
   return direction(name, watts)
@@ -90,28 +98,32 @@ function Tile(props: TileProps) {
   return (
     <section
       className="border-l-[0.1rem] border-line pl-40 first:border-0 first:pl-2
-        narrow:odd:border-0 narrow:odd:pl-0"
+        narrow:pl-28 phone:odd:border-0 phone:odd:pl-0"
     >
       <h2
-        className={`flex h-40 items-center gap-14 pb-4 font-heading text-title font-bold
+        className={`flex h-40 items-center gap-14 pb-4
+          font-heading text-title font-bold narrow:gap-10
           ${down ? 'text-outage' : colors[name]}`}
       >
         <Icon name={name} className="size-40" />
         {name}
 
-        {showUnknown && <span className="text-legend text-warning">Unknown</span>}
+        {showUnknown && (
+          <span className="text-legend text-warning narrow:text-caption">Unknown</span>
+        )}
       </h2>
 
       <div
         className="-ml-5 flex h-128 items-center pb-5
-          font-number font-bold tabular-nums tracking-[-0.25rem]"
+          font-number font-bold tabular-nums tracking-[-0.25rem] narrow:tracking-[-1.5px]"
       >
         <Value {...props} />
       </div>
 
       <div
         className="flex h-40 items-center whitespace-nowrap
-          text-detail tracking-[-0.008em] text-label"
+          text-detail tracking-[-0.008em] text-label
+          narrow:h-auto narrow:min-h-40 narrow:whitespace-normal narrow:leading-tight"
       >
         <Detail {...props} />
       </div>
@@ -128,24 +140,25 @@ export function Readings({
   stale: boolean
   clock: Intl.DateTimeFormat
 }) {
-  const { grid, reading } = snapshot
+  const { grid, reading, thresholds } = snapshot
+  const shared = { stale, thresholds }
   const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
 
   return (
     <div
       className="grid grid-cols-[423fr_463fr_462fr_444fr] border-b-[0.1rem] border-line pt-39 pb-32
-        narrow:grid-cols-2 narrow:gap-y-32"
+        phone:grid-cols-2 phone:gap-y-40"
     >
-      <Tile name="Solar" watts={reading?.solar ?? null} stale={stale} />
+      <Tile name="Solar" watts={reading?.solar ?? null} {...shared} />
 
-      <Tile name="Home" watts={reading?.home ?? null} stale={stale} />
+      <Tile name="Home" watts={reading?.home ?? null} {...shared} />
 
-      <Tile name="Battery" watts={reading?.battery ?? null} stale={stale} />
+      <Tile name="Battery" watts={reading?.battery ?? null} {...shared} />
 
       <Tile
         name="Grid"
         watts={reading?.grid ?? null}
-        stale={stale}
+        {...shared}
         down={!stale && grid.state === 'down'}
         unknown={stale || grid.state === 'unknown'}
         lastDown={grid.since === null ? null : lastDown}

@@ -28,7 +28,7 @@ test('a silent stream expires locally and wake replaces history and live reading
   try {
     await page.clock.install({ time: current.now })
     const connected = page.waitForResponse((response) =>
-      response.url().endsWith('/wattsup/events'),
+      response.url().endsWith('/wattsup/events?range=1h'),
     )
     await page.goto(`http://127.0.0.1:${address.port}/wattsup`)
     await connected

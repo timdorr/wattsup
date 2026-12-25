@@ -57,22 +57,48 @@ for (const [scenario, expected] of Object.entries(cases)) {
   }
 }
 
-test('phone preview and 4K', async ({ browser }) => {
-  for (const [width, height] of [
-    [390, 844],
-    [3840, 2160],
-  ]) {
-    const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390 })
-    await page.goto('/?scenario=outage')
-    await page.evaluate(() => document.fonts.ready)
-    expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(width + 1)
-    await expect(page.getByText('Grid outage')).toBeVisible()
-    await expect(page.getByText('Grid export')).toBeVisible()
-    await page.close()
-  }
-})
+const layouts = [
+  { width: 1440, height: 900, range: '7d', scenario: 'normal' },
+  { width: 1024, height: 768, range: '12h', scenario: 'dip' },
+  { width: 430, height: 932, range: '24h', scenario: 'outage' },
+  { width: 390, height: 844, range: '1h', scenario: 'normal' },
+  { width: 360, height: 800, range: '30d', scenario: 'failure' },
+  { width: 844, height: 390, range: '2d', scenario: 'dip' },
+  { width: 3840, height: 2160, range: '14d', scenario: 'normal' },
+]
 
-test('a new EventSource gets a complete three hours on every connection', async ({ page }) => {
+for (const { width, height, range, scenario } of layouts) {
+  test(`responsive ${width}x${height} at ${range}`, async ({ browser }, testInfo) => {
+    const mobile = width < 960
+    const page = await browser.newPage({
+      viewport: { width, height },
+      isMobile: mobile,
+      hasTouch: mobile,
+    })
+
+    await page.goto(`/wattsup?scenario=${scenario}&range=${range}`)
+    await page.evaluate(() => document.fonts.ready)
+    const select = page.getByRole('combobox', { name: 'History range' })
+    await expect(select).toHaveValue(range)
+    await expect(page.getByText('Grid export')).toBeVisible()
+    if (mobile) expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+    const dimensions = await page.evaluate(() => ({
+      width: document.body.scrollWidth,
+      height: document.body.scrollHeight,
+    }))
+    expect(dimensions.width).toBeLessThanOrEqual(width + 1)
+    if (!mobile) expect(dimensions.height).toBeLessThanOrEqual(height + 1)
+
+    await page.screenshot({
+      fullPage: true,
+      path: testInfo.outputPath(`${scenario}-${width}-${range}.png`),
+    })
+    await page.close()
+  })
+}
+
+test('a new EventSource gets a complete hour on every connection', async ({ page }) => {
   await page.goto('/')
   const lengths = await page.evaluate(async () => {
     function read() {
@@ -87,7 +113,7 @@ test('a new EventSource gets a complete three hours on every connection', async 
     }
     return [await read(), await read()]
   })
-  expect(lengths).toEqual([540, 540])
+  expect(lengths).toEqual([720, 720])
 })
 
 for (const prefix of ['', '/wattsup']) {
