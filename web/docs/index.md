@@ -31,7 +31,8 @@ Tap outside a chart to clear the selection. With keyboard focus on a plot use th
 keys to move, Home or End to jump to an endpoint and Escape to dismiss.
 
 On the one-hour and three-hour views, pausing briefly snaps to the nearest normalized
-observation within 2.5 seconds. An unavailable value reads **No reading**. When moving
+observation within 2.5 seconds. If a measurement is missing, **≈** marks an estimate
+from the line at the cursor. A dash means there is no line to sample. When moving
 quickly or browsing longer windows, the tooltip identifies the bucket and shows the
 last available value for each series. Those values can come from different measurements
 within that interval. The [curves and sparklines](measurements.md#chart-presentation)

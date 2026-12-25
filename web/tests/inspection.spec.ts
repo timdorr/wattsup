@@ -131,16 +131,34 @@ test('lookup accepts only short ranges and a measurement timestamp', async ({ re
   expect((await request.post('/wattsup/observation')).status()).toBe(405)
 })
 
-test('a missing observation never presents the drawn curve as a reading', async ({ page }) => {
+test('a missing observation shows estimates from the displayed traces', async ({ page }) => {
   await page.route('**/observation?*', (route) =>
     route.fulfill({ body: 'null', contentType: 'application/json' }),
   )
   await page.goto('/wattsup')
   await solarPlot(page).hover()
   const tooltip = page.getByRole('tooltip')
-  await expect(tooltip.getByText('No reading')).toHaveCount(5)
-  await expect(page.locator('[data-crosshair] span')).toHaveCount(0)
+  await expect(tooltip.getByText('≈', { exact: true })).toHaveCount(5)
+  await expect(page.locator('[data-crosshair] span')).toHaveCount(5)
+  await expect(solarPlot(page)).toHaveAttribute('aria-valuetext', /approximately/)
   await page.getByLabel('History range').selectOption('7d')
   await expect(page).toHaveURL(/range=7d/)
   await expect(tooltip).toHaveCount(0)
+})
+
+test('missing fields use the graph without replacing measured zeroes', async ({ page }) => {
+  await page.route('**/observation?*', (route) => {
+    const at = Number(new URL(route.request().url()).searchParams.get('at'))
+    return route.fulfill({
+      json: { at, solar: null, home: null, battery: 0, grid: null, soc: 70 },
+    })
+  })
+
+  await page.goto('/wattsup')
+  await solarPlot(page).hover()
+
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip.getByText('≈', { exact: true })).toHaveCount(3)
+  await expect(tooltip.getByText('0.00 kW idle', { exact: true })).toBeVisible()
+  await expect(tooltip.getByText('70%', { exact: true })).toBeVisible()
 })

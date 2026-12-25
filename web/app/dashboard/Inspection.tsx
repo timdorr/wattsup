@@ -5,7 +5,14 @@ import type { Bucket, Values } from '../../model'
 import { rangeSpec, type RangeKey } from '../../ranges'
 
 import { InspectionTooltip } from './InspectionTooltip'
-import { bucketAt, readingText, representativeTime, stepBucket, timeAt } from './selection'
+import {
+  bucketAt,
+  cursorReadings,
+  readingText,
+  representativeTime,
+  stepBucket,
+  timeAt,
+} from './selection'
 import { useObservation } from './useObservation'
 
 interface Selection {
@@ -21,12 +28,14 @@ interface InspectionProps {
   end: number
   range: RangeKey
   timeZone: string
+  gapMs: number
   children: ReactNode
 }
 
 interface Cursor {
   at: number
-  values: Values | null
+  values: Values
+  estimates: Set<keyof Values>
   time: string
   aggregate: string | null
 }
@@ -56,7 +65,14 @@ function intervalLabel(ms: number) {
   return interval + ' bucket · last values'
 }
 
-export function Inspection({ history, end, range, timeZone, children }: InspectionProps) {
+export function Inspection({
+  history,
+  end,
+  range,
+  timeZone,
+  gapMs,
+  children,
+}: InspectionProps) {
   const { windowMs, bucketMs } = rangeSpec(range)
   const start = end - windowMs
   const [picked, select] = useState<Selection | null>(null)
@@ -108,7 +124,14 @@ export function Inspection({ history, end, range, timeZone, children }: Inspecti
 
     cursor = {
       at,
-      values: useBucket ? bucket : (exact ?? null),
+      ...cursorReadings(
+        useBucket ? bucket : (exact ?? null),
+        history,
+        at,
+        end,
+        bucketMs,
+        gapMs,
+      ),
       time: clock.format(at),
       aggregate: useBucket ? intervalLabel(bucketMs) : null,
     }
@@ -209,7 +232,8 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
       cursor.aggregate,
       ...series.map((key) => {
         const label = key === 'soc' ? 'Battery level' : key
-        return label + ' ' + readingText(key, cursor.values?.[key] ?? null)
+        const prefix = cursor.estimates.has(key) ? ' approximately ' : ' '
+        return label + prefix + readingText(key, cursor.values[key])
       }),
     ]
       .filter(Boolean)
@@ -251,7 +275,7 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
           style={{ left: (x(cursor.at) * 100) / width + '%' }}
         >
           {series.map((key) => {
-            const value = cursor.values?.[key]
+            const value = cursor.values[key]
             if (value == null) return null
 
             return (

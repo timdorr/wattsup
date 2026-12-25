@@ -1,11 +1,11 @@
 import type { Bucket, Values } from '../../model'
 
+import { interpolatedValue } from './geometry'
+
 export interface Observation extends Values {
   at: number
 }
 
-// The charge trend leaves an inset at both ends for its markers. Undo that
-// inset before snapping, so all three graphs select the same instant.
 export function timeAt(
   position: number,
   start: number,
@@ -49,6 +49,34 @@ export function stepBucket(history: Bucket[], from: number | undefined, directio
       (value) => value !== null,
     )
   })
+}
+
+export function cursorReadings(
+  direct: Values | null,
+  history: Bucket[],
+  at: number,
+  end: number,
+  bucketMs: number,
+  gapMs: number,
+) {
+  const estimates = new Set<keyof Values>()
+  const values: Values = { solar: null, home: null, battery: null, grid: null, soc: null }
+
+  for (const key of ['solar', 'home', 'battery', 'grid', 'soc'] as const) {
+    const reading = direct?.[key]
+    if (reading != null) {
+      values[key] = reading
+      continue
+    }
+
+    const estimate = interpolatedValue(history, key, at, end, bucketMs, gapMs)
+    if (estimate !== null) {
+      estimates.add(key)
+      values[key] = estimate
+    }
+  }
+
+  return { values, estimates }
 }
 
 export function readingText(key: keyof Values, value: number | null) {

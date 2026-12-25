@@ -24,6 +24,13 @@ function coordinate(value: number) {
   return Math.round(value * 1000) / 1000
 }
 
+// Bézier handles one third of the way along x make time linear. Both the
+// SVG and the hover readout use these same two control values.
+function controls(a: Point, b: Point, startSlope: number, endSlope: number) {
+  const dx = (b.x - a.x) / 3
+  return { dx, y1: a.y + dx * startSlope, y2: b.y - dx * endSlope }
+}
+
 function segment(points: Point[]) {
   const first = points[0]
   let path = `M${first.x} ${first.y}`
@@ -36,10 +43,9 @@ function segment(points: Point[]) {
     const next = points[i + 1]
     const endSlope = next ? tangent(a, b, next) : slope(a, b)
 
-    // Bézier handles one third of the way along x make time linear.
-    const dx = (b.x - a.x) / 3
-    const start = `${coordinate(a.x + dx)} ${coordinate(a.y + dx * startSlope)}`
-    const end = `${coordinate(b.x - dx)} ${coordinate(b.y - dx * endSlope)}`
+    const { dx, y1, y2 } = controls(a, b, startSlope, endSlope)
+    const start = `${coordinate(a.x + dx)} ${coordinate(y1)}`
+    const end = `${coordinate(b.x - dx)} ${coordinate(y2)}`
     path += `C${start} ${end} ${b.x} ${b.y}`
     startSlope = endSlope
   }
@@ -71,6 +77,66 @@ export function curve(points: readonly (Point | null)[], floor: number) {
   return { line, fill }
 }
 
+function sampleTime(bucket: Bucket, key: keyof Values, bucketMs: number) {
+  return bucket.measuredAt?.[key] ?? bucket.at + bucketMs
+}
+
+function maxSpan(bucketMs: number, gapMs: number) {
+  return bucketMs + Math.min(gapMs, 2 * bucketMs)
+}
+
+export function interpolatedValue(
+  history: Bucket[],
+  key: keyof Values,
+  at: number,
+  end: number,
+  bucketMs: number,
+  gapMs: number,
+): number | null {
+  if (at > end) return null
+
+  const span = maxSpan(bucketMs, gapMs)
+  const time = (bucket: Bucket) => Math.min(end, sampleTime(bucket, key, bucketMs))
+
+  // Find the segment under the cursor. Its tangents depend only on the
+  // immediate neighbors in this run, so a pointer move needn't redraw it.
+  let low = 0
+  let high = history.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (time(history[mid]) < at) low = mid + 1
+    else high = mid
+  }
+
+  function neighbor(index: number, direction: 1 | -1, origin: number) {
+    for (let i = index; history[i]; i += direction) {
+      const bucket = history[i]
+      if (Math.abs(bucket.at - origin) > span) break
+
+      const value = bucket[key]
+      if (value !== null) return { x: time(bucket), y: value, at: bucket.at, index: i }
+    }
+  }
+
+  if (low === history.length) return null
+  const b = neighbor(low, 1, history[low].at)
+  if (!b) return null
+  if (b.x === at) return b.y
+
+  const a = neighbor(low - 1, -1, b.at)
+  if (!a) return null
+
+  const before = neighbor(a.index - 1, -1, a.at)
+  const after = neighbor(b.index + 1, 1, b.at)
+  const startSlope = before ? tangent(before, a, b) : slope(a, b)
+  const endSlope = after ? tangent(a, b, after) : slope(a, b)
+  const { y1, y2 } = controls(a, b, startSlope, endSlope)
+
+  const t = (at - a.x) / (b.x - a.x)
+  const s = 1 - t
+  return s ** 3 * a.y + 3 * s ** 2 * t * y1 + 3 * s * t ** 2 * y2 + t ** 3 * b.y
+}
+
 export function trace(
   history: Bucket[],
   key: keyof Values,
@@ -81,7 +147,7 @@ export function trace(
   gapMs: number,
 ) {
   const points: (Point | null)[] = []
-  const tolerance = Math.min(gapMs, 2 * bucketMs)
+  const span = maxSpan(bucketMs, gapMs)
   let previous: number | undefined
   let tip: Point | null = null
   let spikes = ''
@@ -95,12 +161,12 @@ export function trace(
 
     // Buckets can be empty or absent. A gap is eligible only once we have
     // both endpoints. Nothing is drawn beyond the last actual value.
-    if (previous !== undefined && bucket.at - previous > bucketMs + tolerance) {
+    if (previous !== undefined && bucket.at - previous > span) {
       points.push(null)
     }
 
     previous = bucket.at
-    const at = bucket.measuredAt?.[key] ?? bucket.at + bucketMs
+    const at = sampleTime(bucket, key, bucketMs)
     tip = { x: x(at), y: y(value) }
     points.push(tip)
 

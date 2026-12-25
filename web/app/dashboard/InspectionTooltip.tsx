@@ -18,10 +18,19 @@ interface Props {
   touch: boolean
   time: string
   aggregate: string | null
-  values: Values | null
+  values: Values
+  estimates: Set<keyof Values>
 }
 
-export function InspectionTooltip({ plot, position, touch, time, aggregate, values }: Props) {
+export function InspectionTooltip({
+  plot,
+  position,
+  touch,
+  time,
+  aggregate,
+  values,
+  estimates,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -74,7 +83,14 @@ export function InspectionTooltip({ plot, position, touch, time, aggregate, valu
               <span className={`size-[0.57em] rounded-full ${color}`} />
               {label}
             </dt>
-            <dd className="font-number font-bold">{readingText(key, values?.[key] ?? null)}</dd>
+            <dd className="font-number font-bold">
+              {estimates.has(key) && <span className="text-muted">≈ </span>}
+              {values[key] === null ? (
+                <span aria-label="No reading">–</span>
+              ) : (
+                readingText(key, values[key])
+              )}
+            </dd>
           </div>
         ))}
       </dl>

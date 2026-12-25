@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Bucket } from '../../model'
 
-import { curve, trace } from './geometry'
+import { curve, interpolatedValue, trace } from './geometry'
 
 function bucket(at: number, grid: number | null): Bucket {
   const values = { grid, home: null, solar: null, battery: null, soc: null }
@@ -115,5 +115,56 @@ describe('history traces', () => {
     const result = plot([crossing, bucket(20_000, null)])
     expect(result.line).toBe('M13.2 50h0')
     expect(result.spikes).toBe('M13.2 60V25')
+  })
+})
+
+describe('hover interpolation', () => {
+  it('matches the displayed Bézier through unevenly timed measurements', () => {
+    const rows = [bucket(0, 0), bucket(20_000, 8), bucket(40_000, 10), bucket(60_000, -5)]
+    rows[1].measuredAt = { grid: 32_000 }
+    const [, , middle] = plot(rows).line.split('C')
+    const [, y1, , y2] = middle.split(' ').map(Number)
+
+    for (const t of [0, 0.1, 0.5, 0.75, 1]) {
+      const at = 32_000 + t * 28_000
+      const expected = 50 - bezier(42, y1, y2, 40, t)
+      expect(interpolatedValue(rows, 'grid', at, 80_000, 20_000, 0)).toBeCloseTo(expected, 3)
+    }
+  })
+
+  it('only bridges the same short gaps as the line and ignores disconnected neighbors', () => {
+    const rows = [
+      bucket(0, 80),
+      bucket(60_000, -10),
+      bucket(80_000, null),
+      bucket(100_000, 10),
+      bucket(160_000, -80),
+    ]
+    const read = (at: number) => interpolatedValue(rows, 'grid', at, 180_000, 20_000, 20_000)
+
+    expect(read(50_000)).toBeNull()
+    expect(read(90_000)).toBeCloseTo(-5)
+    expect(read(100_000)).toBeCloseTo(0)
+    expect(read(150_000)).toBeNull()
+    expect(interpolatedValue(rows, 'grid', 100_000, 180_000, 20_000, 19_999)).toBeNull()
+  })
+
+  it('keeps real zeroes and never invents values before or after a trace', () => {
+    const rows = [bucket(0, null), bucket(20_000, 0), bucket(40_000, null)]
+    const read = (at: number) => interpolatedValue(rows, 'grid', at, 60_000, 20_000, 60_000)
+    expect(read(39_999)).toBeNull()
+    expect(read(40_000)).toBe(0)
+    expect(read(40_001)).toBeNull()
+
+    expect(interpolatedValue([], 'grid', 0, 0, 20_000, 0)).toBeNull()
+    expect(interpolatedValue(rows, 'soc', 40_000, 60_000, 20_000, 0)).toBeNull()
+  })
+
+  it('clips a partially filled final bucket to the end of the plotted window', () => {
+    const rows = [bucket(0, 0), bucket(20_000, 16)]
+    const read = (at: number) => interpolatedValue(rows, 'grid', at, 30_000, 20_000, 0)
+    expect(read(25_000)).toBeCloseTo(8)
+    expect(read(30_000)).toBe(16)
+    expect(read(30_001)).toBeNull()
   })
 })

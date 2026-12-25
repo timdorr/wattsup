@@ -134,7 +134,9 @@ A faint mark shows each bucket's minimum and maximum. Their order is unknown, so
 does not invent a sequence between them. Set the optional top-level `chartGapMs` to an
 integer between 1 and 60000 to control the bridge between valid buckets. The default is
 15000 ms of missing buckets, capped at two bucket widths. Longer breaks remain empty.
-No smoothing is used for energy, power, the API, inspection or incidents.
+The tooltip uses the same curve for a missing series, marking the result with **≈**.
+It never extrapolates beyond a line or replaces a real zero. This display fallback
+leaves current readings, energy, the API and incidents unchanged.
 
 For short windows, the client waits 150 ms after movement before calling
 `GET /observation?range=1h&at=<unix-ms>` under the app prefix. Only `1h` and `3h`
