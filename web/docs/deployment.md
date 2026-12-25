@@ -48,12 +48,12 @@ sudo install -m 640 -g wattsup-web /path/to/private/site.json /etc/wattsup-web/s
 
 Prepare the private profile from [site.example.json](../site.example.json) using the
 [measurement guide](measurements.md). Set the IANA time zone, device IDs, input selection,
-calibration and meter groups for the actual installation. The example uses UTC.
+calibration and meter groups for the actual installation. The example uses UTC. Remove `exchange` unless you have verified the utility meter.
 
 Edit `/etc/wattsup-web/environment` with `sudoedit`. The value `DATABASE_URL=local` uses
 the local Unix socket and peer login. For an external database supply its protected
 connection URL with verified TLS and equivalent read-only grants. Set `SITE_NAME` for alert
-text. Keep `DELIVERY=dry-run` and leave `WATTSUP_DEMO` unset. Follow the
+text. Keep `DELIVERY=dry-run` during validation. Follow the
 [Slack handoff](alerts.md) separately.
 
 ## Activate and check
@@ -121,7 +121,9 @@ loopback. The standalone stream is `/events` and the [API](api.md) is `/api/v1/s
 ## Upgrade and rollback
 
 Record `readlink -f /opt/wattsup-web/current`. Build and extract a new directory, then run
-the activation and checks again. Retain the prior release. Rolling back uses the same script.
+the activation and checks again. Retain the prior release and a private backup of the site
+profile. Restore a compatible profile before rolling back to a release that predates the
+`exchange` and `chartGapMs` options. Rolling back uses the same script.
 
 ```sh
 sudo /opt/wattsup-web/releases/PREVIOUS/deploy/activate.sh

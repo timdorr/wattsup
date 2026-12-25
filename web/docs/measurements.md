@@ -39,8 +39,9 @@ the sum tracked the energy balance while one copy substantially understated load
 PV and battery channels diverged even when the percentages agreed within one point. This supports
 one logical percentage signal. Physical bank wiring still needs separate confirmation.
 
-None of these registers measures utility presence. The live adapter supplies unknown utility
-status and no verified backup flag, even at zero grid exchange. A grid-loss detector requires
+None of these registers measures utility presence directly. The optional
+[`exchange` setting](alerts.md#when-the-dashboard-says-online) allows sustained utility
+exchange to establish connectivity. A grid-loss detector requires
 a separately validated read-only signal. Adding an unverified register to the collector can lose
 an entire device sweep on a single failed read.
 
@@ -115,6 +116,29 @@ Daily kWh uses elapsed time between measured powers, including intervals clipped
 midnight and the unfinished hour. The app integrates straight lines between valid observations
 up to 15 seconds apart, allowing short staggered retries. It splits grid power at each zero
 crossing before adding import and export. It never extends the last value into the future.
-Longer gaps are excluded and totals are marked incomplete, including while history loads.
+Longer gaps are excluded and tracked internally as missing coverage, including during
+history loading. A day in progress has no missing coverage merely because time remains.
 Closed five-minute subtotals are cached and recomputed when backfill changes a contributing
 interval. The day starts at the first instant of the local date, including on clock-change days.
+
+## Chart presentation
+
+The daily rows plot mean watts in five-minute intervals from local midnight to the latest
+reading. Import and export are separated before averaging and share a scale. Real zeroes
+count in the mean. Missing intervals break the path. There are up to 300 points per row
+on a 25-hour day. The sampler reuses each daily subtotal's readings and sends changed
+points over the same stream. A new local day replaces the previous set.
+
+The three history charts use monotone cubic curves through the measured representatives.
+A faint mark shows each bucket's minimum and maximum. Their order is unknown, so the curve
+does not invent a sequence between them. Set the optional top-level `chartGapMs` to an
+integer between 1 and 60000 to control the bridge between valid buckets. The default is
+15000 ms of missing buckets, capped at two bucket widths. Longer breaks remain empty.
+No smoothing is used for energy, power, the API, inspection or incidents.
+
+For short windows, the client waits 150 ms after movement before calling
+`GET /observation?range=1h&at=<unix-ms>` under the app prefix. Only `1h` and `3h`
+are accepted. The server searches at most six in-memory seconds for the nearest normalized
+frame. There is no SQL query. Missing observations return JSON null. The browser cancels
+superseded requests, caches at most 32 results and rechecks incomplete observations
+after ten seconds. Longer windows use labeled bucket data directly.

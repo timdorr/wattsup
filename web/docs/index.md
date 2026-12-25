@@ -3,8 +3,8 @@
 Open `/` on the standalone service or `/wattsup` on the nginx host. The same dashboard
 fits a 16:9 TV, adjusts chart heights on desktop and stacks full-width charts below the
 readings on a phone. The header shows the site's measurement time. An amber warning
-indicates old data or a disconnected browser. Grid availability can be unknown even with
-a fresh flow reading.
+indicates old data or a disconnected browser. A green Online indicator means an independent signal or sustained
+meter exchange supports connectivity. See [grid evidence and limitations](alerts.md#when-the-dashboard-says-online).
 
 ## Choose a range
 
@@ -19,31 +19,38 @@ Refresh, Back and Forward restore the URL's range. Missing, repeated or invalid 
 select the last hour. See [bucket widths and data coverage](measurements.md#rolling-chart-windows).
 
 The large numbers use [configurable colors](colors.md) for magnitude and direction.
-Icons, headings and chart lines keep their category colors.
+Icons and headings keep their category colors. The battery trace changes color with
+signed watts. Read discharge above zero and charging below it. The lavender line shows
+grid exchange.
 
-## Try the demo
+## Inspect a chart
 
-Use Node 24.13 or later and pnpm 12. From `web/` run the following commands.
+Hover, tap or drag horizontally on either power plot or the charge trend. The cursor
+marks the same instant on all three plots while current readings keep updating.
+Tap outside a chart to clear the selection. With keyboard focus on a plot use the arrow
+keys to move, Home or End to jump to an endpoint and Escape to dismiss.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm demo
-```
+On the one-hour and three-hour views, pausing briefly snaps to the nearest normalized
+observation within 2.5 seconds. An unavailable value reads **No reading**. When moving
+quickly or browsing longer windows, the tooltip identifies the bucket and shows the
+last available value for each series. Those values can come from different measurements
+within that interval. The [curves and sparklines](measurements.md#chart-presentation)
+are for display only.
 
-Open the printed Vite URL with one of the paths below. Each scene has a fixed clock, synthetic
-measurements and a **Demo** label. It needs no database or credentials. The demo never starts
-the live sampler or a notifier. Missing configuration in live mode fails startup.
+## Screenshots
 
-| Scene        | Path                 | 720p                                    | 1080p                                   |
-| ------------ | -------------------- | --------------------------------------- | --------------------------------------- |
-| Generation   | `/`                  | [Preview](screenshots/normal-1280.png)  | [Preview](screenshots/normal-1920.png)  |
-| Cloud cover  | `/?scenario=dip`     | [Preview](screenshots/dip-1280.png)     | [Preview](screenshots/dip-1920.png)     |
-| Grid outage  | `/?scenario=outage`  | [Preview](screenshots/outage-1280.png)  | [Preview](screenshots/outage-1920.png)  |
-| Missing data | `/?scenario=failure` | [Preview](screenshots/failure-1280.png) | [Preview](screenshots/failure-1920.png) |
+These captures use synthetic test fixtures. The deployed application only reads PostgreSQL.
 
-See the [phone layout](screenshots/normal-390-1h.png), [landscape layout](screenshots/dip-844-2d.png)
-and [week view](screenshots/normal-1440-7d.png). The demo also accepts a range, for example
-`/?scenario=outage&range=24h`.
+| View             | Desktop or TV                                 | Phone                                             |
+| ---------------- | --------------------------------------------- | ------------------------------------------------- |
+| Last hour        | [Generation](screenshots/normal-1920.png)     | [Daily sparklines](screenshots/normal-390-1h.png) |
+| Chart inspection | [Pointer](screenshots/inspection-1440.png)    | [Touch](screenshots/inspection-390.png)           |
+| Grid outage      | [Last hour](screenshots/outage-1920.png)      | [Last 24 hours](screenshots/outage-430-24h.png)   |
+| Data unavailable | [Last hour](screenshots/failure-1920.png)     | [Last 30 days](screenshots/failure-360-30d.png)   |
+| Solar dip        | [Last 12 hours](screenshots/dip-1024-12h.png) | [Landscape](screenshots/dip-844-2d.png)           |
+
+Compare [heavy charging](screenshots/charge-1920.png) with
+[heavy discharge](screenshots/discharge-1920.png).
 
 ## How it works
 
@@ -60,9 +67,9 @@ installed on the collector.
    newer than the last accepted timestamp reach [incident detection and delivery](alerts.md).
    No browser needs to be open.
 3. The [dashboard loader](../routes/dashboard.tsx) reads the selected range from the URL
-   and returns the initial typed snapshot. Waypoint's store
-   receives same-origin `GET /events?range=1h` messages for the chosen range. A connection starts with the complete
-   window. Each tick sends current values and only changed chart buckets, including repairs.
+   and returns the initial typed snapshot. Waypoint's store receives same-origin events
+   for that range. A connection starts with the complete window. Each tick sends current
+   values and changed chart and daily buckets, including repairs.
    The service limits clients and drops slow streams after three queued frames.
 4. The browser discards duplicates, recalculates age from elapsed wall time, and reconnects
    after a silent stream, page restore, visibility change or network recovery. A browser can
@@ -73,19 +80,20 @@ installed on the collector.
 
 ## Development
 
-For live development, export `SITE_FILE`, `DATABASE_URL` and `STATE_DIRECTORY` in your shell.
+Use Node 24.13 or later and pnpm 12. From `web/`, export `SITE_FILE`, `DATABASE_URL` and `STATE_DIRECTORY` in your shell.
 Use a separate local state directory, a read-only database account and `DELIVERY=dry-run`.
 Keep these files outside the checkout and serve Vite only on loopback. See the
 [deployment guide](deployment.md) for configuration, upgrades and rollback.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
 After changing route modules, run `pnpm typegen` and commit the updated `waypoint.d.ts`.
-Run the checks from `web/`. Playwright launches the production build on loopback and writes
-the demo images under `test-results/`. Review the screenshots before refreshing the
-copies in this guide. Never substitute production screenshots.
+The tests need no installation credentials. Playwright starts the built application on
+loopback with an isolated provider from [the test suite](../tests/browser.ts). Review
+the captures under `test-results/` before refreshing this guide. Never publish live data.
 
 ```sh
 pnpm lint
@@ -97,5 +105,6 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
-To try the production build locally, run `WATTSUP_DEMO=1 pnpm start` and open
-`http://127.0.0.1:3210/`. Without that flag, `pnpm start` requires live configuration.
+Run `pnpm start` after building to serve `http://127.0.0.1:3210/`. Both startup commands
+require the same configuration. Missing settings fail startup. Database outages activate
+the normal stale data and recovery behavior.
