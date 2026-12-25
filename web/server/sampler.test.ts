@@ -1,0 +1,150 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterEach, expect, test, vi } from 'vitest'
+
+import type { Reading, Update } from '../model.ts'
+import { demo } from './demo.ts'
+import { createMonitor } from './incidents.ts'
+import { startSampler } from './sampler.ts'
+import { status } from './status.ts'
+
+const initial = demo()
+const reading = initial.reading!
+const poll = vi.fn<() => Promise<Reading[]>>()
+
+function setup() {
+  vi.useFakeTimers({ now: reading.at })
+  const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
+  const settings = { site: 'Test', timeZone: 'UTC', staleMs: 8000, stateDirectory }
+  const monitor = createMonitor(settings)
+  const source = {
+    poll,
+    summary: () => ({ history: initial.history.slice(-2), today: initial.today }),
+    close: async () => {},
+  }
+
+  const sampler = startSampler(source, monitor, settings.timeZone, settings.staleMs)
+  return { sampler, stateDirectory }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  poll.mockReset()
+})
+
+test('zero viewers, a blocked query, failures, old results and sustained recovery', async () => {
+  const pending = Promise.withResolvers<Reading[]>()
+  poll.mockResolvedValueOnce([reading]).mockReturnValueOnce(pending.promise)
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { sampler, stateDirectory } = setup()
+
+  try {
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(status(sampler.snapshot())?.status).toBe('stale')
+    expect(sampler.snapshot().grid.unavailableSince).toBeNull()
+    expect(poll).toHaveBeenCalledTimes(2)
+
+    poll.mockRejectedValue(new Error('Disconnected'))
+    pending.resolve([])
+    await vi.advanceTimersByTimeAsync(21000)
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Telemetry query failed')
+    expect(sampler.snapshot().grid.unavailableSince).toBe(reading.at)
+
+    poll.mockResolvedValue([{ ...reading, at: reading.at - 1 }, reading])
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(sampler.snapshot().reading).toEqual(reading)
+    expect(sampler.snapshot().grid.unavailableSince).toBe(reading.at)
+
+    poll.mockImplementation(async () => [{ ...reading, at: Date.now() }])
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(sampler.snapshot().grid.unavailableSince).toBeNull()
+    expect(info).toHaveBeenCalledTimes(3)
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('concurrent streams share the sampler and reconnect with complete history', async () => {
+  poll.mockResolvedValue([reading])
+  const { sampler, stateDirectory } = setup()
+
+  function viewer() {
+    const connection = new AbortController()
+    const reader = sampler.events(connection.signal).body!.getReader()
+
+    return {
+      close: () => connection.abort(),
+      async next(): Promise<Update | null> {
+        const { done, value } = await reader.read()
+        if (done) return null
+        return JSON.parse(new TextDecoder().decode(value).slice(6))
+      },
+    }
+  }
+
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    const first = viewer()
+    const slow = viewer()
+    expect((await first.next())?.history).toHaveLength(2)
+
+    for (let i = 1; i <= 5; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      const event = await first.next()
+      expect(event?.now).toBe(reading.at + i * 1000)
+      if (i > 1) expect(event?.history).toEqual([])
+    }
+    expect(poll).toHaveBeenCalledTimes(6)
+
+    first.close()
+    expect(await first.next()).toBeNull()
+    for (let i = 0; i < 3; i++) await slow.next()
+    expect(await slow.next()).toBeNull()
+
+    const resumed = viewer()
+    const snapshot = await resumed.next()
+    expect(snapshot?.from).toBeNull()
+    expect(snapshot?.history).toHaveLength(2)
+    resumed.close()
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('brief skew holds a complete frame without extending its freshness', async () => {
+  poll.mockResolvedValueOnce([reading]).mockImplementation(async () => [
+    {
+      ...reading,
+      at: Date.now(),
+      solar: null,
+      home: null,
+      battery: null,
+      grid: null,
+      soc: 80,
+    },
+  ])
+  const { sampler, stateDirectory } = setup()
+
+  try {
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(sampler.snapshot().reading).toEqual(reading)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(status(sampler.snapshot())).toMatchObject({
+      status: 'partial',
+      solar_w: null,
+      home_w: null,
+      battery_soc_pct: 80,
+    })
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
