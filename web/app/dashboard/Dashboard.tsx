@@ -6,6 +6,7 @@ import { History } from './History'
 import { Inspection } from './Inspection'
 import { Readings } from './Readings'
 import { BatteryLevel, Totals } from './Summary'
+import { timeline } from './timeline'
 
 import './theme.css'
 
@@ -25,8 +26,7 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
   const chart = {
     history,
     range,
-    end,
-    timeZone,
+    axis: timeline(range, end, timeZone),
     stale,
     gapMs: snapshot.chartGapMs,
     thresholds: snapshot.thresholds,
@@ -47,12 +47,20 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
 
       <Readings snapshot={snapshot} stale={stale} clock={clock} />
 
-      <Inspection key={range} range={range} history={history} end={end} timeZone={timeZone}>
+      <Inspection
+        key={range}
+        range={range}
+        history={history}
+        end={end}
+        timeZone={timeZone}
+        gapMs={chart.gapMs}
+      >
         <div
+          data-two-rows={chart.axis.twoRows}
           className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
           gap-x-62 narrow:grid-cols-1 narrow:grid-rows-none"
         >
-          <BatteryLevel clock={clock} {...chart} soc={reading?.soc ?? null} />
+          <BatteryLevel {...chart} soc={reading?.soc ?? null} />
 
           <History
             {...chart}

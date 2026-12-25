@@ -1,10 +1,11 @@
 import type { Bucket, Today, PowerPoint } from '../../model'
-import { rangeSpec, type RangeKey } from '../../ranges'
 import { chargeColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
 import { Crosshair } from './Inspection'
 import { Sparkline } from './Sparkline'
+import { TimeAxis, TimeGrid } from './TimeAxis'
+import type { Timeline } from './timeline'
 import { Trace } from './Trace'
 
 interface SummaryProps {
@@ -13,40 +14,28 @@ interface SummaryProps {
   end: number
 }
 
-interface LevelProps extends SummaryProps {
+interface LevelProps {
+  stale: boolean
+  axis: Timeline
   history: Bucket[]
   gapMs: number
   soc: number | null
   thresholds: Thresholds
-  range: RangeKey
-  timeZone: string
 }
 
-export function BatteryLevel({
-  history,
-  soc,
-  stale,
-  end,
-  clock,
-  timeZone,
-  range,
-  thresholds,
-  gapMs,
-}: LevelProps) {
-  const { windowMs, bucketMs } = rangeSpec(range)
+export function BatteryLevel({ history, soc, stale, axis, thresholds, gapMs }: LevelProps) {
+  const { bucketMs, position } = axis
   const levels = history.flatMap(({ min, max }) => [min.soc, max.soc]).filter((n) => n !== null)
   const low = Math.min(...levels)
   const span = Math.max(1, Math.max(...levels) - low)
 
-  const x = (at: number) => 4 + 461 * Math.max(0, Math.min(1, (at - end + windowMs) / windowMs))
-  const y = (percent: number) => 95 - (94 * (percent - low)) / span
+  const x = (at: number) => 470 * position(at)
+  const y = (percent: number) => 110 - (110 * (percent - low)) / span
 
   const first = history[0]?.soc
+  const firstLabel = first != null ? Math.round(first) + '%' : null
+  const dense = axis.multiDay || axis.twoRows
   const level = soc === null ? 'N/A' : `${Math.round(soc)}%`
-
-  const longRange = range.endsWith('d') || range === '24h'
-  const date = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' })
-  const startLabel = (longRange ? date : clock).format(end - windowMs)
 
   return (
     <section
@@ -74,50 +63,57 @@ export function BatteryLevel({
         )}
       </div>
 
-      <div className="relative mt-38 h-(--level-height) narrow:mt-28">
-        <svg className="size-full overflow-visible" aria-hidden="true">
-          <Trace
-            series="soc"
-            history={history}
-            bucketMs={bucketMs}
-            gapMs={gapMs}
-            thresholds={thresholds}
-            x={x}
-            y={y}
-            width={470}
-            height={110}
-            showTip={!stale}
-          />
-
-          {first != null && (
-            <circle
-              cx="1%"
-              cy={`${(y(first) * 100) / 110}%`}
-              className="fill-battery [r:0.28rem] narrow:[r:3px]"
-            />
-          )}
-
-          {first != null && !longRange && (
-            <text
-              y={y(first) > 50 ? '28%' : '82%'}
-              className="fill-label stroke-canvas font-number text-tick"
-              paintOrder="stroke"
-              strokeWidth="4"
+      <div className={dense ? 'ml-76 narrow:ml-80' : ''}>
+        <div className="relative mt-38 h-(--level-height) narrow:mt-28">
+          {dense && first != null && (
+            <span
+              className="absolute right-full mr-12 -translate-y-1/2 text-scale text-label"
+              style={{ top: `${(y(first) * 100) / 110}%` }}
             >
-              {Math.round(first)}%
-            </text>
+              {firstLabel}
+            </span>
           )}
-        </svg>
 
-        <Crosshair series={['soc']} x={x} y={y} width={470} height={110} />
-      </div>
+          <TimeGrid axis={axis} compact />
 
-      <div className="mt-13 flex justify-between text-caption text-muted">
-        <span>
-          {startLabel}
-          {longRange && first != null && ` · ${Math.round(first)}%`}
-        </span>
-        <span className={stale ? 'text-warning' : ''}>{stale ? clock.format(end) : 'Now'}</span>
+          <svg className="absolute size-full overflow-visible" aria-hidden="true">
+            <Trace
+              series="soc"
+              history={history}
+              bucketMs={bucketMs}
+              gapMs={gapMs}
+              thresholds={thresholds}
+              x={x}
+              y={y}
+              width={470}
+              height={110}
+              showTip={!stale}
+            />
+
+            {first != null && (
+              <circle
+                cx="0"
+                cy={`${(y(first) * 100) / 110}%`}
+                className="fill-battery [r:0.28rem] narrow:[r:3px]"
+              />
+            )}
+
+            {!dense && first != null && (
+              <text
+                y={y(first) > 50 ? '28%' : '82%'}
+                className="fill-label stroke-canvas font-number text-tick"
+                paintOrder="stroke"
+                strokeWidth="4"
+              >
+                {firstLabel}
+              </text>
+            )}
+          </svg>
+
+          <Crosshair series={['soc']} x={x} y={y} width={470} height={110} />
+        </div>
+
+        <TimeAxis axis={axis} compact />
       </div>
     </section>
   )

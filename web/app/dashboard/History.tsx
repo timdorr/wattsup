@@ -1,12 +1,12 @@
 import type { Bucket, Grid } from '../../model'
 import type { RangeKey } from '../../ranges'
-
 import type { Thresholds } from '../../thresholds'
 
 import { Crosshair } from './Inspection'
 import { Icon } from './icons'
 import { RangeSelector } from './RangeSelector'
-import { timeline } from './timeline'
+import { TimeAxis, TimeGrid } from './TimeAxis'
+import type { Timeline } from './timeline'
 import { Trace } from './Trace'
 
 const width = 1100
@@ -16,8 +16,7 @@ interface HistoryProps {
   gapMs: number
   thresholds: Thresholds
   outages: Grid['outages']
-  end: number
-  timeZone: string
+  axis: Timeline
   stale: boolean
   range: RangeKey
   pendingRange: RangeKey | null
@@ -81,35 +80,17 @@ interface PlotProps {
   gapMs: number
   thresholds: Thresholds
   outages: Grid['outages']
-  axis: ReturnType<typeof timeline>
+  axis: Timeline
   stale: boolean
   signed: boolean
   limit: number
 }
 
-function TimeGrid({ axis, outages }: Pick<PlotProps, 'axis' | 'outages'>) {
-  const { ticks, position, boundaries, end } = axis
+function OutageBands({ axis, outages }: Pick<PlotProps, 'axis' | 'outages'>) {
+  const { position, end } = axis
 
   return (
     <>
-      {!axis.multiDay &&
-        ticks.slice(1, -1).map(({ at }, index) => (
-          <div
-            key={at}
-            className={`absolute h-full border-l border-dashed border-[#223142]
-              ${index % 2 === 0 ? 'phone:hidden' : ''}`}
-            style={{ left: `${100 * position(at)}%` }}
-          />
-        ))}
-
-      {boundaries.map((at) => (
-        <div
-          key={at}
-          className="absolute h-full border-l border-line/80"
-          style={{ left: `${100 * position(at)}%` }}
-        />
-      ))}
-
       {outages.map(({ start, end: restored }) => {
         const duration = position(restored ?? end) - position(start)
         if (duration <= 0) return null
@@ -127,7 +108,7 @@ function TimeGrid({ axis, outages }: Pick<PlotProps, 'axis' | 'outages'>) {
 }
 
 function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds }: PlotProps) {
-  const { ticks, bucketMs, position } = axis
+  const { bucketMs, position } = axis
   const height = signed ? 175 : 183
   const labels = signed ? [`+${limit} kW`, 0, `−${limit}`] : [`${limit} kW`, limit / 2, 0]
 
@@ -168,7 +149,8 @@ function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds 
           </div>
         ))}
 
-        <TimeGrid axis={axis} outages={outages} />
+        <TimeGrid axis={axis} />
+        <OutageBands axis={axis} outages={outages} />
 
         <svg aria-hidden="true" className="absolute size-full overflow-visible">
           <Trace series={primary} {...chart} />
@@ -178,28 +160,14 @@ function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds 
         <Crosshair series={[primary, secondary]} x={x} y={y} width={width} height={height} />
       </div>
 
-      {signed && (
-        <div className="relative mt-23 h-26 text-tick narrow:h-54">
-          {ticks.map(({ at, label, detail }) => (
-            <div
-              key={at}
-              className="absolute flex w-0 flex-col items-center gap-8 phone:even:hidden"
-              style={{ left: `${100 * position(at)}%` }}
-            >
-              <span>{label}</span>
-              {detail && <span className="text-scale">{detail}</span>}
-            </div>
-          ))}
-        </div>
-      )}
+      <TimeAxis axis={axis} />
     </div>
   )
 }
 
 export function History(props: HistoryProps) {
-  const { history, outages, range, stale, end, timeZone } = props
+  const { history, outages, range, stale, axis } = props
   const { generation, exchange } = limits(history)
-  const axis = timeline(range, end, timeZone)
   const plots = {
     history,
     outages,
@@ -231,8 +199,8 @@ export function History(props: HistoryProps) {
       </div>
 
       <div
-        className="mt-42 flex h-34 items-center gap-x-52 pl-6
-        narrow:mt-54 narrow:h-auto phone:flex-wrap narrow:gap-x-32 narrow:pl-0"
+        className="mt-27 flex h-34 items-center gap-x-52 pl-6
+        narrow:mt-48 narrow:h-auto phone:flex-wrap narrow:gap-x-32 narrow:pl-0"
       >
         <Legend name="Battery" color="text-battery" />
         <Legend name="Grid" color="text-grid" />

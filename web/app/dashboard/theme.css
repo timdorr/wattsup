@@ -72,9 +72,17 @@
 
     /* Use the extra height in taller desktop windows for the plots. */
     --spare: clamp(0px, 100dvh - 67.5rem, 26rem);
-    --plot-height: calc(11.25rem + 0.4 * var(--spare));
+    --plot-height: calc(10.625rem + 0.4 * var(--spare));
     --level-height: calc(6.875rem + 0.35 * var(--spare));
     --total-gap: calc(1.6875rem + 0.13 * var(--spare));
+
+    /* Dates and repeated DST hours use a second row of labels. */
+    @media (min-width: 960px) and (orientation: landscape) {
+      [data-two-rows='true'] {
+        --plot-height: calc(8.9375rem + 0.4 * var(--spare));
+        --level-height: calc(5.1875rem + 0.35 * var(--spare));
+      }
+    }
 
     @variant narrow {
       font-size: 100%;

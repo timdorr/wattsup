@@ -1,6 +1,31 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 import { test } from './browser.ts'
+
+async function checkTimeAxes(page: Page) {
+  const axes = page.locator('[data-time-axis]')
+  await expect(axes).toHaveCount(3)
+
+  const [level, generation, exchange] = await axes.evaluateAll((rows) =>
+    rows.map((row) =>
+      Array.from(row.children).flatMap((tick) => {
+        // Tick containers can be zero-width anchors. Measure the labels themselves.
+        const range = document.createRange()
+        range.selectNodeContents(tick)
+        const { left, right, width } = range.getBoundingClientRect()
+        return width ? [{ label: tick.textContent, left, right }] : []
+      }),
+    ),
+  )
+
+  expect(generation).toEqual(exchange)
+  for (const ticks of [level, generation]) {
+    expect(ticks.length).toBeGreaterThanOrEqual(2)
+    for (let i = 1; i < ticks.length; i++) {
+      expect(ticks[i].left).toBeGreaterThan(ticks[i - 1].right)
+    }
+  }
+}
 
 const cases = {
   normal: ['12:30:00 PM', '18.4', '6.2', '10.0', 'Charging', '2.2', 'Exporting', '78%'],
@@ -56,6 +81,7 @@ for (const [scenario, expected] of Object.entries(cases)) {
       })
 
       expect(fits).toBe(true)
+      await checkTimeAxes(page)
       expect(errors).toEqual([])
       await page.screenshot({ path: testInfo.outputPath(`${scenario}-${width}.png`) })
     })
@@ -100,6 +126,7 @@ for (const { width, height, range, scenario } of layouts) {
     }))
     expect(dimensions.width).toBeLessThanOrEqual(width + 1)
     if (!mobile) expect(dimensions.height).toBeLessThanOrEqual(height + 1)
+    await checkTimeAxes(page)
 
     await page.screenshot({
       fullPage: true,

@@ -24,5 +24,7 @@ test('a silent stream expires locally and wake replaces history and live reading
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
   await expect(page.getByText('Exporting')).toBeVisible()
   await expect(page.getByText('Live')).toBeVisible()
-  await expect(page.getByText('12:30', { exact: true })).toBeVisible()
+
+  const power = page.getByRole('region', { name: 'Power history' })
+  await expect(power.getByText('12:30', { exact: true })).toHaveCount(2)
 })
