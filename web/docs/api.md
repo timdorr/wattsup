@@ -1,7 +1,7 @@
 # Read-only status
 
 A widget or integration can read the latest snapshot with a plain GET. No credentials or
-TV session are required. The endpoint never polls the database. Anyone who can reach the
+browser session are required. The endpoint never polls the database. Anyone who can reach the
 service can read the measurements. All responses carry `Cache-Control: no-store`.
 
 ## Request

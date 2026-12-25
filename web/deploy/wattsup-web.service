@@ -1,5 +1,5 @@
 [Unit]
-Description=WattsUp TV and monitoring
+Description=WattsUp dashboard and monitoring
 After=network-online.target postgresql.service
 Wants=network-online.target
 

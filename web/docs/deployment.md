@@ -72,7 +72,7 @@ curl --fail --silent --output /dev/null http://127.0.0.1:3210/
 
 ## Route through nginx
 
-When Tailscale Serve forwards HTTPS to an existing local nginx server, install the
+When Tailscale Serve or Funnel forwards HTTPS to an existing local nginx server, install the
 [location snippet](../deploy/nginx.conf) and include it in that server block.
 
 ```sh
@@ -83,18 +83,27 @@ sudo install -m 644 deploy/nginx.conf /etc/nginx/snippets/wattsup.conf
 include /etc/nginx/snippets/wattsup.conf;
 ```
 
-The snippet assumes Serve connects over loopback and nginx has the HTTP real IP module.
-It accepts tailnet source addresses and rejects public Funnel traffic. The app itself
-requires no credentials. Preserve the path when proxying so Waypoint sees the same URL as
-the browser. Buffering is disabled for live events.
+The snippet accepts connections from the local Tailscale proxy and tailnet addresses.
+With **Funnel enabled**, the dashboard, historical measurements, stream and status API
+are publicly readable. There is no authentication. For private access, use Serve on a
+tailnet-only port instead. Keep the Node service on loopback and configuration files
+outside both the checkout and web root.
+
+Preserve the path when proxying so Waypoint sees the same URL as the browser. The build
+places scripts, styles and fonts under `/wattsup/assets/`. Proxy buffering is disabled
+for live events. Test the configuration before reloading nginx.
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
 curl -fsS https://monitor.example/wattsup/api/v1/status
 ```
 
-Open `https://monitor.example/wattsup`. Confirm that `/wattsup/events` streams updates
-and the measurement clock advances. Check recent readings against bounded database queries.
+Open `https://monitor.example/wattsup`. The trailing slash redirects to this URL.
+Try `/wattsup?range=7d`, refresh and check that the browser receives incremental updates
+on `/wattsup/events?range=7d`. One background reader builds the shared history cache
+after startup. The live sampler and alerts run throughout. Check `History ready` in
+the service journal for [fill progress](measurements.md#database-work-and-storage).
+
 If removing this location, remove its include, test the configuration and reload nginx.
 
 ## Standalone routing
