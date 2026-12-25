@@ -122,6 +122,10 @@ test('nginx mount owns its assets and serves the dashboard directly', async ({
     paths.every((path) => path === '/wattsup' || path.startsWith('/wattsup/assets/')),
   ).toBe(true)
 
+  const canonical = await request.get('/wattsup/?scenario=dip', { maxRedirects: 0 })
+  expect(canonical.status()).toBe(308)
+  expect(canonical.headers().location).toBe('/wattsup?scenario=dip')
+
   expect((await request.get('/tv')).status()).toBe(404)
   expect((await request.get('/wattsup/tv')).status()).toBe(404)
 })

@@ -6,6 +6,10 @@ import { statusResponse } from './server/status.ts'
 export const middleware: RequestMiddleware[] = [
   ({ request }) => {
     const url = new URL(request.url)
+    if (url.pathname === '/wattsup/') {
+      return new Response(null, { status: 308, headers: { Location: '/wattsup' + url.search } })
+    }
+
     const path = url.pathname.replace(/^\/wattsup\//, '/')
     if (path !== '/api/v1/status' && path !== '/events') return
 
