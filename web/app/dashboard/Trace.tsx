@@ -21,9 +21,16 @@ interface TraceProps {
   showTip: boolean
 }
 
+function lineStyle(dense: boolean, area: boolean) {
+  if (dense) return 'stroke-[0.17rem] narrow:stroke-[1.35px]'
+  if (area) return 'stroke-[0.294rem] narrow:stroke-[2.5px]'
+  return 'stroke-[0.269rem] narrow:stroke-[2px]'
+}
+
 export function Trace({ history, series, x, y, width, height, bucketMs, showTip }: TraceProps) {
   const { line, fill, spikes, tip } = trace(history, series, x, y, height, bucketMs)
   const area = series === 'solar' || series === 'soc'
+  const dense = bucketMs >= 5 * 60_000
 
   return (
     <g className={colors[series]}>
@@ -45,16 +52,22 @@ export function Trace({ history, series, x, y, width, height, bucketMs, showTip 
           </>
         )}
 
+        {/* At long intervals, full-width extrema can obscure the other series. */}
+        {spikes && (
+          <path
+            d={spikes}
+            stroke="currentColor"
+            vectorEffect="non-scaling-stroke"
+            className={dense ? 'stroke-1 opacity-35' : 'stroke-[1.5px] opacity-65'}
+          />
+        )}
+
         <path
-          d={line + spikes}
+          d={line}
           fill="none"
           stroke="currentColor"
           vectorEffect="non-scaling-stroke"
-          className={
-            area
-              ? 'stroke-[0.294rem] narrow:stroke-[2.5px]'
-              : 'stroke-[0.269rem] narrow:stroke-[2px]'
-          }
+          className={lineStyle(dense, area)}
           strokeLinejoin="round"
           strokeLinecap="round"
         />
