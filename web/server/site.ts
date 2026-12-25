@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 
 import * as v from 'valibot'
 
+import { defaultThresholds } from '../thresholds.ts'
+
 const id = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535))
 const devices = v.pipe(v.array(id), v.nonEmpty())
 const wattsPerUnit = v.pipe(
@@ -34,8 +36,35 @@ const bank = v.strictObject({
   usableKwh: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
 })
 
+function increasing(limits: number[]) {
+  return limits.every((value, i) => i === 0 || value > limits[i - 1])
+}
+
+const watt = v.pipe(v.number(), v.finite(), v.gtValue(0))
+const percent = v.pipe(v.number(), v.gtValue(0), v.maxValue(100))
+const twoLimits = v.strictTuple([watt, watt])
+const threeLimits = v.strictTuple([watt, watt, watt])
+const fourLimits = v.strictTuple([watt, watt, watt, watt])
+
+const thresholds = v.pipe(
+  v.strictObject({
+    solarW: v.optional(fourLimits, defaultThresholds.solarW),
+    homeW: v.optional(threeLimits, defaultThresholds.homeW),
+    chargingW: v.optional(twoLimits, defaultThresholds.chargingW),
+    dischargingW: v.optional(twoLimits, defaultThresholds.dischargingW),
+    importingW: v.optional(threeLimits, defaultThresholds.importingW),
+    exportingW: v.optional(twoLimits, defaultThresholds.exportingW),
+    socPct: v.optional(v.strictTuple([percent, percent]), defaultThresholds.socPct),
+  }),
+  v.check(
+    (bands) => Object.values(bands).every(increasing),
+    'Thresholds must be strictly increasing',
+  ),
+)
+
 const profile = v.strictObject({
   timeZone: v.string(),
+  thresholds: v.optional(thresholds),
   solar: v.strictObject({
     wattsPerUnit,
     inputs: v.pipe(

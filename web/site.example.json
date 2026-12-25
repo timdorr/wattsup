@@ -1,5 +1,9 @@
 {
   "timeZone": "UTC",
+  "thresholds": {
+    "homeW": [10000, 17500, 25000],
+    "socPct": [20, 50]
+  },
   "solar": {
     "wattsPerUnit": 1,
     "inputs": [
