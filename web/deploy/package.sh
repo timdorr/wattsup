@@ -11,7 +11,7 @@ pnpm build
 cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$stage/"
 pnpm --dir "$stage" install --prod --frozen-lockfile
 
-cp -R dist start.server.ts runtime.server.ts model.ts "$stage/"
+cp -R dist start.server.ts runtime.server.ts model.ts ranges.ts thresholds.ts time.ts "$stage/"
 mkdir "$stage/deploy"
 cp deploy/{activate.sh,nginx.conf,role.sql,wattsup-web.service,environment.example} "$stage/deploy/"
 install -m 755 "$(node -p 'process.execPath')" "$stage/node"

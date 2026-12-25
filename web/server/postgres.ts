@@ -2,18 +2,22 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import postgres from 'postgres'
 
-import { windowMs } from '../model.ts'
+import type { Bucket, Reading } from '../model.ts'
+import { defaultRange, rangeOptions, rangeSpec, type RangeKey } from '../ranges.ts'
 
-import { createHistory, midnight, maxGap } from './history.ts'
+import { openArchive } from './archive.ts'
+import { archiveStart, compactHour, createHistory, hotStart, maxGap } from './history.ts'
 import { type Metric, readings, skewMs } from './measurements.ts'
 import type { Site } from './site.ts'
 
 const minute = 60_000
+const hour = 60 * minute
 const liveWindow = 12_000
 
 function connect(databaseUrl: string) {
   const options = {
-    max: 2,
+    max: 1,
+    prepare: false,
     // Only scalar values are used. Skip the separate catalog query, whose
     // promise is internal to the driver and cannot be caught on disconnect.
     fetch_types: false,
@@ -43,7 +47,7 @@ function connect(databaseUrl: string) {
   }
 }
 
-export function createSource(site: Site, databaseUrl: string) {
+function reader(databaseUrl: string) {
   let sql = connect(databaseUrl)
 
   async function load(from: number, until: number) {
@@ -73,80 +77,171 @@ export function createSource(site: Site, databaseUrl: string) {
     }
   }
 
-  const source = telemetry(site, load)
+  return { load, close: () => sql.end({ timeout: 0 }) }
+}
+
+export function createSource(site: Site, databaseUrl: string, stateDirectory: string) {
+  // A stalled archive read must never reset the live connection.
+  const live = reader(databaseUrl)
+  const history = reader(databaseUrl)
+  const cache = openArchive(stateDirectory, site, databaseUrl)
+  const source = telemetry(site, live.load, history.load, cache)
 
   async function close() {
     source.stop()
-    await sql.end({ timeout: 0 })
+    await Promise.all([live.close(), history.close()])
   }
 
   return { poll: source.poll, summary: source.summary, close }
 }
 
 type Load = (from: number, until: number) => Promise<Metric[]>
+type Window = { from: number; until: number }
 
-export function telemetry(site: Site, load: Load) {
+export function telemetry(
+  site: Site,
+  pollLive: Load,
+  load: Load = pollLive,
+  cache?: ReturnType<typeof openArchive>,
+) {
   const history = createHistory(site.timeZone)
+  const startup = { from: 0, until: 0 }
+  const pending = new Set(rangeOptions)
+  let started: number | undefined
   let newest: number | undefined
-  let repairFrom = Infinity
-  let repairUntil = -Infinity
-  let repairing = false
+  let cutoff = -Infinity
+  let repair: Window | undefined
+  let busy = false
   let stopped = false
 
-  // Catch up newest-first on a separate connection. A failed window stays
-  // pending for the next successful live poll. Never emit alerts from this path.
-  async function repair() {
-    repairing = true
+  async function page(start: number, end: number) {
+    const rows = await load(start, end)
+    return readings(site, rows, start)
+  }
+
+  async function save(buckets: Bucket[]) {
+    const start = buckets[0].at
+    if (newest === undefined || newest < start + hour) return
 
     try {
-      while (!stopped && repairUntil > repairFrom) {
-        const end = repairUntil
-        const start = Math.max(repairFrom, end - 10 * minute)
-        const rows = await load(start, end)
+      await cache?.save(start, buckets)
+    } catch {
+      // Cache writes do not govern the availability of measurements.
+      console.warn('Could not store history cache')
+    }
+  }
 
-        history.record(readings(site, rows, start))
-        if (end === repairUntil) repairUntil = start
+  async function olderHour(start: number, refresh: boolean) {
+    const saved = !refresh && (await cache?.read(start))
+    if (saved) {
+      history.archive(saved)
+      return
+    }
 
-        await wait(50)
+    const rows: Reading[] = []
+    for (let time = start; time < start + hour; time += 10 * minute) {
+      if (stopped) return
+      rows.push(...(await page(time, time + 10 * minute)))
+      await wait(10)
+    }
+
+    const buckets = compactHour(rows, start)
+    history.archive(buckets)
+    await save(buckets)
+  }
+
+  function progress(now: number) {
+    for (const key of pending) {
+      if (startup.until > now - rangeSpec(key).windowMs) continue
+
+      pending.delete(key)
+      if (cache && started !== undefined) {
+        console.info('History ready', key, Math.round(performance.now() - started), 'ms')
+      }
+    }
+  }
+
+  // One serial worker fills the shared cache newest-first. A collector
+  // catch-up takes priority over older pages. No request can start a query.
+  async function fill(now: number) {
+    busy = true
+    try {
+      while (!stopped && (repair || startup.until > startup.from)) {
+        const job = repair ?? startup
+        const end = job.until
+        let start: number
+
+        if (end <= cutoff) {
+          start = Math.floor((end - 1) / hour) * hour
+          await olderHour(start, job === repair)
+        } else {
+          start = Math.max(job.from, cutoff, end - 10 * minute)
+          history.record(await page(start, end))
+          await wait(10)
+        }
+
+        job.until = start
+        if (job === repair && start <= job.from) repair = undefined
+        if (job === startup) progress(now)
       }
     } catch {
       if (!stopped) console.warn('Telemetry history unavailable, will retry')
     } finally {
-      repairing = false
+      busy = false
     }
   }
 
   async function poll(now: number) {
     const start = Math.floor((now - liveWindow) / 1000) * 1000
-    const rows = await load(start, now)
+    const rows = await pollLive(start, now)
     const batch = readings(site, rows, start)
     history.record(batch)
 
-    // On startup load both the chart and the whole local day. The Pi drains
-    // its queue oldest-first, so revisit the missed span when live data resumes.
-    const latest = batch.at(-1)
-    const firstLoad = repairUntil === -Infinity
-    const resumed = latest && (newest === undefined || latest.at - newest > liveWindow)
+    if (cutoff !== hotStart(now)) {
+      cutoff = hotStart(now)
+      const expired = history.expire(now)
+      if (!busy) {
+        for (const buckets of expired) void save(buckets)
+      }
 
-    if (firstLoad || resumed) {
-      const oldest = Math.min(midnight(now, site.timeZone), now - windowMs) - maxGap
-      const from = (newest ?? oldest) - maxGap
-      const pending = repairUntil > repairFrom ? repairFrom : Infinity
-
-      repairFrom = Math.max(oldest, Math.min(from, pending))
-      repairUntil = start + liveWindow
+      void cache?.trim(now).catch(() => console.warn('Could not prune history cache'))
     }
 
-    if (!repairing && repairUntil > repairFrom) void repair()
-    if (!latest || (newest !== undefined && latest.at <= newest)) return []
+    const latest = batch.at(-1)
+    if (started === undefined) {
+      started = performance.now()
+      startup.from = archiveStart(now)
+      startup.until = start + liveWindow
+    } else if (latest && (newest === undefined || latest.at - newest > liveWindow)) {
+      const from = (newest ?? startup.until) - maxGap
 
+      // The Pi drains oldest-first. Once live data resumes the missed span
+      // is safe to read again, even if it previously looked empty on disk.
+      repair = {
+        from: Math.max(archiveStart(now), Math.min(from, repair?.from ?? Infinity)),
+        until: start + liveWindow,
+      }
+    }
+
+    if (!busy && (repair || startup.until > startup.from)) void fill(now)
+
+    if (!latest || (newest !== undefined && latest.at <= newest)) return []
     newest = latest.at
     return [latest]
   }
 
+  function summary(now: number, key: RangeKey = defaultRange) {
+    return {
+      ...history.summary(now, key),
+      historyLoading:
+        pending.has(key) ||
+        (repair !== undefined && repair.until > now - rangeSpec(key).windowMs),
+    }
+  }
+
   return {
     poll,
-    summary: history.summary,
+    summary,
     stop() {
       stopped = true
     },

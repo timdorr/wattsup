@@ -1,4 +1,6 @@
-import { bucketCount, bucketMs, type Bucket, type Snapshot, type Values } from '../model.ts'
+import type { Bucket, Snapshot, Values } from '../model.ts'
+import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import { defaultThresholds } from '../thresholds.ts'
 
 const minute = 60_000
 const nineAM = Date.parse('2026-01-15T09:00:00-05:00')
@@ -86,7 +88,34 @@ function morning(time: number): Values {
   return { solar, home, battery, grid: net - battery, soc }
 }
 
-export function demo(scenario = 'normal'): Snapshot {
+// Continue the reference morning into a repeating sequence of synthetic
+// days with different cloud cover, load cycles and overnight consumption.
+function historyPoint(time: number): Values {
+  if (time >= -20) return morning(time)
+
+  const hours = time / 60 + 9
+  const day = Math.floor(hours / 24)
+  const local = hours - day * 24
+  const sun = Math.max(0, Math.sin((Math.PI * (local - 7)) / 11))
+  const clouds = 0.78 + 0.18 * Math.sin(day * 11) + 0.04 * Math.sin(hours * 3)
+  const solar = Math.round((day === 0 ? 18_000 : 32_000) * sun * clouds)
+  const evening = Math.exp(-(((local - 19) / 2.5) ** 2))
+  const morningLoad = Math.exp(-(((local - 8) / 1.8) ** 2))
+  const home = Math.round(
+    4200 + 7000 * evening + 5600 * morningLoad + 800 * Math.sin(hours * 5),
+  )
+
+  const net = home - solar
+  const battery = Math.max(-12_000, Math.min(net, 6500))
+  const soc = Math.round(
+    71 - 20 * Math.cos((Math.PI * (local - 6)) / 12) + 4 * Math.sin(hours / 8),
+  )
+
+  return { solar, home, battery, grid: net - battery, soc }
+}
+
+export function demo(scenario = 'normal', range: RangeKey = defaultRange): Snapshot {
+  const { bucketCount, bucketMs } = rangeSpec(range)
   const failure = scenario === 'failure'
   const outage = scenario === 'outage'
   const key = scenario === 'dip' || scenario === 'outage' ? scenario : 'normal'
@@ -98,12 +127,15 @@ export function demo(scenario = 'normal'): Snapshot {
   const history: Bucket[] = []
 
   for (let i = bucketCount; i > 0; i--) {
-    const values = i === 1 ? reading : morning(time - ((i - 1) * bucketMs) / minute)
+    const values = i === 1 ? reading : historyPoint(time - ((i - 1) * bucketMs) / minute)
     history.push({ at: at - i * bucketMs, ...values, min: values, max: values })
   }
 
   return {
     demo: true,
+    range,
+    historyLoading: false,
+    thresholds: defaultThresholds,
     now: failure ? at + 2 * minute : at,
     timeZone: 'America/New_York',
     staleMs: 5000,

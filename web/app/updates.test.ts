@@ -1,26 +1,59 @@
 import { expect, test } from 'vitest'
 
-import type { Bucket, Snapshot, Update } from '../model'
+import type { Snapshot, Update } from '../model'
+import { demo } from '../server/demo'
 import { mergeUpdate } from '../store'
+import { displayedSnapshot } from './useTelemetry'
 
-test('stream suffixes repair history and duplicates never rewind a newer frame', () => {
-  const history = [1, 2, 3].map((at) => ({ at, solar: 100 }) as Bucket)
-  const start = { now: 3, history } as Snapshot
+function update(snapshot: Snapshot): Update {
+  return { ...snapshot, reset: true, first: snapshot.history[0].at }
+}
+
+test('sparse changes repair an earlier bucket, advance the window and retain newer rows', () => {
+  const start = demo('normal', '3h')
+  const [, second, third] = start.history
+  const latest = start.history.at(-1)!
+  const repaired = { ...second, solar: 7000 }
+  const added = { ...latest, at: latest.at + 20_000, solar: null }
+
   const repair = {
-    now: 4,
-    first: 2,
-    from: 3,
-    history: [
-      { at: 3, solar: 200 },
-      { at: 4, solar: null },
-    ],
-  } as Update
-
+    ...update(start),
+    reset: false,
+    now: start.now + 20_000,
+    first: second.at,
+    history: [repaired, added],
+  }
   const result = mergeUpdate(start, repair)
-  expect(result.history).toEqual([history[1], ...repair.history])
+  expect(result?.history).toHaveLength(540)
+  expect(result?.history.slice(0, 2)).toEqual([repaired, third])
+  expect(result?.history.slice(-2)).toEqual([latest, added])
   expect(mergeUpdate(result, repair)).toBe(result)
-  expect(mergeUpdate(result, { ...repair, now: 1, from: null })).toBe(result)
+  expect(mergeUpdate(result, update(start))).toBe(result)
+})
 
-  const reset = { ...repair, now: 10, from: null }
-  expect(mergeUpdate(result, reset).history).toEqual(reset.history)
+test('an incremental message for another range cannot replace the selected history', () => {
+  const start = demo('dip', '1h')
+  const current = demo('normal', '7d')
+  expect(mergeUpdate(start, { ...update(current), reset: false })).toBe(start)
+  expect(mergeUpdate(start, update(current))).toEqual(current)
+})
+
+test('a delayed loader can change the chart but cannot rewind live readings or totals', () => {
+  const live = { ...demo('normal', '1h'), demo: false }
+  const requested = { ...demo('dip', '30d'), demo: false }
+
+  const displayed = displayedSnapshot(requested, live)
+  expect(displayed.history).toBe(requested.history)
+  expect(displayed.range).toBe('30d')
+  expect(displayed.reading).toBe(live.reading)
+  expect(displayed.today).toBe(live.today)
+})
+
+test('a reset at the same timestamp switches ranges before the next incremental update', () => {
+  const next = demo('normal', '7d')
+  const reset = mergeUpdate(demo(), update(next))
+  expect(reset?.range).toBe('7d')
+
+  const tick = { ...update(next), reset: false, history: [], now: next.now + 1000 }
+  expect(mergeUpdate(reset, tick)?.now).toBe(tick.now)
 })

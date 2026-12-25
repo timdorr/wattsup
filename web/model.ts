@@ -1,6 +1,5 @@
-export const bucketMs = 20_000
-export const bucketCount = 540
-export const windowMs = bucketMs * bucketCount
+import type { RangeKey } from './ranges.ts'
+import type { Thresholds } from './thresholds.ts'
 
 // All internal timestamps are Unix milliseconds. Positive flows supply the home.
 export interface Values {
@@ -44,6 +43,9 @@ export interface Grid {
 export interface Snapshot {
   reading: Reading | null
   grid: Grid
+  range: RangeKey
+  historyLoading: boolean
+  thresholds: Thresholds
   history: Bucket[]
   today: Today
   timeZone: string
@@ -52,9 +54,9 @@ export interface Snapshot {
   demo: boolean
 }
 
-// A new stream starts with a snapshot. Subsequent events replace the history
-// suffix starting at the first changed bucket (including any backfill).
+// Connections start with a full window. Later events include only changed
+// buckets and the timestamp of the oldest bucket still on screen.
 export interface Update extends Snapshot {
-  from: number | null
+  reset: boolean
   first: number | null
 }

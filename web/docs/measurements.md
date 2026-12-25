@@ -59,19 +59,57 @@ reading until the 8-second freshness limit. It keeps its original measurement ti
 fresh totals still take precedence over older ones. The incident evaluator sees the underlying
 observations, never repeated copies of the retained reading.
 
-The live query and the history reader share a pool of at most two connections. Both use a
-time range and `ORDER BY time`, supported by `metrics_time_idx`. The history reader loads the
-current local day and at least three hours of charts in descending 10-minute pages, with a
-30,000-row limit per page. Reduce the page size for higher-rate installations. Statements
-time out at 1.5 seconds, connections at 2 seconds and a 3-second client deadline resets the
-pool if the network stalls. The reader retries a failed history page after a successful poll.
-It revisits missed intervals when the collector drains its oldest-first queue. Older readings repair the
-in-memory history only. Only a newer live observation can reach the incident evaluator.
+## Rolling chart windows
 
-Charts keep 540 intervals of 20 seconds, ending at the last observation. Each series preserves
-its low, high and last valid value. Empty intervals stay blank. The hourly SQL view averages
-all devices by register. That loses per-device scope, samples near zero crossings and gaps.
-It cannot supply the dashboard's totals.
+Every chart uses the same time range. A window is an elapsed duration ending at the most
+recent observation. Selecting 24 hours spans 24 elapsed hours even on a clock-change day.
+The axis uses the site's local time. The daily summary always starts at local midnight.
+
+| Range          | Width      | Points per trace |
+| -------------- | ---------- | ---------------: |
+| `1h` (default) | 5 seconds  |              720 |
+| `3h`           | 20 seconds |              540 |
+| `6h`           | 30 seconds |              720 |
+| `12h`          | 1 minute   |              720 |
+| `24h`          | 2 minutes  |              720 |
+| `2d`           | 5 minutes  |              576 |
+| `7d`           | 15 minutes |              672 |
+| `14d`          | 30 minutes |              672 |
+| `30d`          | 1 hour     |              720 |
+
+Each interval keeps the last valid value, minimum and maximum **of aligned site totals**.
+Combining the peak of each inverter separately would invent a peak if those peaks occurred
+at different times. An empty interval is a gap. Zoom in to see interruptions shorter than a
+bucket. The hourly SQL view averages all devices by register. That discards meter scope,
+extrema, coverage and flow reversals, so these charts and daily totals use `metrics` directly.
+
+### Database work and storage
+
+The live sampler and background history reader each use one read-only connection with
+independent timeouts. The history reader works newest-first in 10-minute pages with an
+overlap for alignment, a 30,000-row cap and a 10 ms pause between queries. Reduce the
+page size for higher-rate installations. Statements time out at 1.5 seconds, connections
+at 2 seconds and a 3-second client deadline resets a stalled connection. A failed page
+is retried after a successful live poll. A recovered feed takes priority over older pages
+so buffered Pi readings can fill gaps. Historical data never reaches the incident evaluator.
+
+TimescaleDB can prune chunks by time, use `metrics_time_idx` for recent readings and
+filter compressed batches on older chunks. No changes to the telemetry database are
+required. The history reader builds all ranges once for the service. Changing ranges
+and opening more dashboards only read that shared history. A cold start may take several
+minutes to populate the longest windows. Check the journal for `History ready` messages
+with cumulative milliseconds from the start of the first successful fill.
+
+The service keeps aligned seconds for the most recent 26 to 27 hours to cover long civil
+days and midnight crossings. Older hours are compacted into five-minute intervals shared
+by the multi-day charts. Only these compacted intervals are persisted under
+`STATE_DIRECTORY/history`. The service discards expired hours and ignores cache files
+from other databases or meter configurations. Display colors do not invalidate readings.
+The cache contains private telemetry. To rebuild after a manual correction to old data,
+stop the web service, move just its `history` directory aside, then restart. Preserve
+`incidents.json`.
+
+## Daily energy
 
 Daily kWh uses elapsed time between measured powers, including intervals clipped at local
 midnight and the unfinished hour. The app integrates straight lines between valid observations

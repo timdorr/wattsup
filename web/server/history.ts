@@ -1,12 +1,6 @@
-import {
-  bucketMs,
-  bucketCount,
-  windowMs,
-  type Bucket,
-  type Reading,
-  type Today,
-  type Values,
-} from '../model.ts'
+import type { Bucket, Reading, Today, Values } from '../model.ts'
+import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import { midnight } from '../time.ts'
 
 const block = 5 * 60_000
 const hour = 3_600_000
@@ -17,24 +11,6 @@ export const maxGap = 15_000
 
 function floor(time: number, size: number) {
   return Math.floor(time / size) * size
-}
-
-export function midnight(now: number, timeZone: string) {
-  const date = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
-  const today = date.format(now)
-
-  // Search for the first instant of this civil day. The offset at noon may
-  // differ from that at midnight, and the previous day can be 23 or 25 hours.
-  let left = now - 26 * hour
-  let right = now
-
-  while (left < right) {
-    const middle = Math.floor((left + right) / 2)
-    if (date.format(middle) === today) right = middle
-    else left = middle + 1
-  }
-
-  return right
 }
 
 function emptyTotals(): Today {
@@ -111,42 +87,63 @@ export function integrate(rows: Reading[], start: number, end: number): Today {
   return energy
 }
 
+const fields = ['solar', 'home', 'battery', 'grid', 'soc'] as const
 const empty: Values = { solar: null, home: null, battery: null, grid: null, soc: null }
 
-export function buckets(rows: Reading[], now: number): Bucket[] {
-  const first = floor(now, bucketMs) - (bucketCount - 1) * bucketMs
-  const history = Array.from({ length: bucketCount }, (_, i) => ({
-    at: first + i * bucketMs,
-    ...empty,
-    min: { ...empty },
-    max: { ...empty },
-  }))
+function emptyBucket(at: number): Bucket {
+  return { at, ...empty, min: { ...empty }, max: { ...empty } }
+}
+
+// Sample first, then reduce. This preserves a simultaneous site peak instead
+// of adding the peaks of devices that may have occurred at different times.
+function include(bucket: Bucket, row: Reading | Bucket) {
+  for (const field of fields) {
+    const value = row[field]
+    if (value === null) continue
+
+    const low = 'min' in row ? (row.min[field] ?? value) : value
+    const high = 'max' in row ? (row.max[field] ?? value) : value
+
+    bucket[field] = value
+    bucket.min[field] = Math.min(bucket.min[field] ?? Infinity, low)
+    bucket.max[field] = Math.max(bucket.max[field] ?? -Infinity, high)
+  }
+}
+
+export function compactHour(rows: Reading[], start: number) {
+  const result = Array.from({ length: hour / block }, (_, i) => emptyBucket(start + i * block))
 
   for (const row of rows) {
-    const bucket = history[Math.floor((row.at - first) / bucketMs)]
-    if (!bucket || row.at > now) continue
-
-    for (const field of ['solar', 'home', 'battery', 'grid', 'soc'] as const) {
-      const value = row[field]
-      if (value === null) continue
-
-      bucket[field] = value
-      bucket.min[field] = Math.min(bucket.min[field] ?? Infinity, value)
-      bucket.max[field] = Math.max(bucket.max[field] ?? -Infinity, value)
-    }
+    const bucket = result[Math.floor((row.at - start) / block)]
+    if (bucket) include(bucket, row)
   }
 
-  return history
+  return result
+}
+
+// Retain enough aligned seconds for the longest local day plus the
+// interpolation boundary and all sub-five-minute charts.
+export function hotStart(now: number) {
+  return floor(now, hour) - 26 * hour
+}
+
+export function archiveStart(now: number) {
+  return floor(now - rangeSpec('30d').windowMs, hour)
 }
 
 export function createHistory(timeZone: string) {
   const frames = new Map<number, Reading>()
   const totals = new Map<number, Today>()
+  const closed = new Map<number, Bucket>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
-  let chart: Bucket[] | undefined
   let latest = -Infinity
+  let earliest = Infinity
   let date = ''
   let start = 0
+
+  // Only compute resolutions in use. Each interval in the recent history
+  // remains valid until its own readings change.
+  const charts = new Map<number, Map<number, Bucket>>()
 
   function record(rows: Reading[]) {
     for (const row of rows) {
@@ -154,9 +151,10 @@ export function createHistory(timeZone: string) {
       const existing = frames.get(second)
       if (existing && existing.at > row.at) continue
 
-      chart = undefined
       frames.set(second, row)
+      earliest = Math.min(earliest, second)
       latest = Math.max(latest, row.at)
+      for (const [width, cache] of charts) cache.delete(floor(row.at, width))
 
       // Backfilled readings can also repair an interval crossing a block edge.
       totals.delete(floor(row.at - maxGap, block))
@@ -174,21 +172,14 @@ export function createHistory(timeZone: string) {
     return rows
   }
 
-  function summary(now: number) {
-    const end = Number.isFinite(latest) ? Math.min(now, latest) : now
+  function daily(now: number) {
     if (date !== local.format(now)) {
       date = local.format(now)
       start = midnight(now, timeZone)
       totals.clear()
-
-      const oldest = Math.min(start, end - windowMs) - maxGap
-      for (const time of frames.keys()) {
-        if (time < oldest) frames.delete(time)
-      }
     }
 
     const today = emptyTotals()
-
     for (let time = floor(start, block); time <= now; time += block) {
       let energy = totals.get(time)
       if (!energy) {
@@ -207,13 +198,75 @@ export function createHistory(timeZone: string) {
       today.incomplete ||= energy.incomplete
     }
 
-    // All viewers share the same chart until new measurements arrive.
-    if (!chart || chart.at(-1)?.at !== floor(end, bucketMs)) {
-      chart = buckets(range(end - windowMs, end), end)
-    }
-
-    return { history: chart, today }
+    return today
   }
 
-  return { record, summary }
+  function archive(buckets: Bucket[]) {
+    for (const bucket of buckets) closed.set(bucket.at, bucket)
+  }
+
+  function expire(now: number) {
+    const cutoff = hotStart(now)
+    const oldest = archiveStart(now)
+
+    // Compact before dropping the raw frames so the long charts keep moving
+    // even on a server that hasn't restarted for several months.
+    const hours = new Set<number>()
+    for (const time of frames.keys()) {
+      if (time < cutoff && time >= oldest) hours.add(floor(time, hour))
+    }
+
+    const compacted = []
+    for (const at of hours) {
+      const buckets = compactHour(range(at, at + hour - 1), at)
+      archive(buckets)
+      compacted.push(buckets)
+    }
+
+    earliest = Math.max(earliest, cutoff)
+    for (const time of frames.keys()) if (time < cutoff) frames.delete(time)
+    for (const time of closed.keys()) if (time < oldest) closed.delete(time)
+    for (const cache of charts.values()) cache.clear()
+
+    return compacted
+  }
+
+  function chart(end: number, key: RangeKey) {
+    const { bucketMs, bucketCount } = rangeSpec(key)
+    const first = floor(end, bucketMs) - (bucketCount - 1) * bucketMs
+    const width = Math.min(block, bucketMs)
+    const cache = charts.get(width) ?? new Map<number, Bucket>()
+    charts.set(width, cache)
+
+    function segment(at: number) {
+      const archived = width === block ? closed.get(at) : undefined
+      const known = archived ?? cache.get(at)
+      if (known) return known
+
+      const bucket = emptyBucket(at)
+      if (at + width <= earliest) return bucket
+
+      for (const row of range(at, Math.min(end, at + width - 1))) include(bucket, row)
+      cache.set(at, bucket)
+      return bucket
+    }
+
+    return Array.from({ length: bucketCount }, (_, i) => {
+      const at = first + i * bucketMs
+      if (width === bucketMs) return segment(at)
+
+      const bucket = emptyBucket(at)
+      for (let time = at; time < at + bucketMs && time <= end; time += width) {
+        include(bucket, segment(time))
+      }
+      return bucket
+    })
+  }
+
+  function summary(now: number, key: RangeKey = defaultRange) {
+    const end = Number.isFinite(latest) ? Math.min(now, latest) : now
+    return { history: chart(end, key), today: daily(now) }
+  }
+
+  return { record, archive, expire, summary }
 }

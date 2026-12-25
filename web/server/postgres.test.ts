@@ -39,7 +39,7 @@ test('query failures, duplicates and historical backfill cannot advance live rea
 
     expect(await source.poll(now + 91_000)).toMatchObject([{ at: now + 90_000 }])
     await vi.waitFor(() => {
-      const { history } = source.summary(now + 91_000)
+      const { history } = source.summary(now + 91_000, '3h')
       expect(history.find((bucket) => bucket.at === now + 20_000)?.home).toBe(4000)
     })
 
@@ -58,7 +58,9 @@ test('first launch during a stall repairs queued readings from before launch', a
 
   try {
     expect(await source.poll(now)).toEqual([])
-    expect(source.summary(now).history.at(-1)?.at).toBe(now - 120_000)
+    await vi.waitFor(() => {
+      expect(source.summary(now).history.at(-1)?.at).toBe(now - 120_000)
+    })
 
     metrics.push(...sample(now - 60_000), ...sample(now + 25_000))
     expect(await source.poll(now + 26_000)).toMatchObject([{ at: now + 25_000 }])
@@ -69,5 +71,28 @@ test('first launch during a stall repairs queued readings from before launch', a
     })
   } finally {
     source.stop()
+  }
+})
+
+test('a blocked history page neither races live polling nor spawns work per viewer', async () => {
+  const now = Date.parse('2026-01-01T01:00:00Z')
+  const blocked = Promise.withResolvers<Metric[]>()
+  const history = vi.fn(() => blocked.promise)
+  const live = vi.fn(async (_from: number, end: number) => sample(end - 500))
+  const source = telemetry(site, live, history)
+
+  try {
+    await source.poll(now)
+
+    for (const range of ['1h', '30d', '14d', '1h', '24h'] as const) {
+      expect(source.summary(now, range).historyLoading).toBe(true)
+    }
+
+    expect(await source.poll(now + 1000)).toMatchObject([{ at: now + 500, home: 4000 }])
+    expect(live).toHaveBeenCalledTimes(2)
+    expect(history).toHaveBeenCalledTimes(1)
+  } finally {
+    source.stop()
+    blocked.resolve([])
   }
 })

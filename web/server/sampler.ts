@@ -1,4 +1,7 @@
 import type { Reading, Snapshot } from '../model.ts'
+import { defaultRange, type RangeKey } from '../ranges.ts'
+import { defaultThresholds } from '../thresholds.ts'
+
 import type { createMonitor } from './incidents.ts'
 import type { createSource } from './postgres.ts'
 import { createEvents } from './events.ts'
@@ -8,18 +11,23 @@ export function startSampler(
   monitor: ReturnType<typeof createMonitor>,
   timeZone: string,
   staleMs: number,
+  thresholds = defaultThresholds,
 ) {
   const stream = createEvents()
   let reading: Reading | null = null
   let complete: Reading | null = null
-  let summary: ReturnType<typeof source.summary> | undefined
+  const summaries = new Map<RangeKey, ReturnType<typeof source.summary>>()
   let polling = false
   let failed = false
   let closed = false
 
-  function snapshot(): Snapshot {
+  function snapshot(range: RangeKey = defaultRange): Snapshot {
     const now = Date.now()
-    summary ??= source.summary(now)
+    let summary = summaries.get(range)
+    if (!summary) {
+      summary = source.summary(now, range)
+      summaries.set(range, summary)
+    }
 
     // One Modbus retry can briefly leave only SOC aligned. Keep a coherent
     // frame for its original lifetime, never move its timestamp forward.
@@ -38,6 +46,8 @@ export function startSampler(
       timeZone,
       staleMs,
       demo: false,
+      range,
+      thresholds,
       reading: hold ? complete : reading,
       grid: monitor.status(now),
       ...summary,
@@ -61,7 +71,7 @@ export function startSampler(
 
     if (closed) return
 
-    summary = undefined
+    summaries.clear()
     const now = Date.now()
 
     for (const row of rows) {
@@ -79,15 +89,15 @@ export function startSampler(
       monitor.observe(row, now)
     }
 
-    stream.publish(snapshot())
+    stream.publish(snapshot)
   }
 
   // A blocked database must not stop aging or incident evaluation.
   function tick() {
-    summary = undefined
+    summaries.clear()
     monitor.observe(null, Date.now())
 
-    if (polling) stream.publish(snapshot())
+    if (polling) stream.publish(snapshot)
     else void poll()
   }
 
@@ -96,7 +106,8 @@ export function startSampler(
 
   return {
     snapshot,
-    events: (signal: AbortSignal): Response => stream.connect(signal, snapshot()),
+    events: (signal: AbortSignal, range: RangeKey = defaultRange): Response =>
+      stream.connect(signal, snapshot(range)),
     async close() {
       closed = true
       clearInterval(timer)

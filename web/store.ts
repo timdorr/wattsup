@@ -1,17 +1,24 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
-import type { Snapshot, Update } from './model'
+import type { Bucket, Snapshot, Update } from './model'
 
-export function mergeUpdate(previous: Snapshot | null, event: Update): Snapshot {
-  const { first, from, ...snapshot } = event
-  if (previous && event.now <= previous.now) return previous
-  if (!previous || from === null) return snapshot
+export function mergeUpdate(previous: Snapshot | null, event: Update): Snapshot | null {
+  const { first, reset, ...snapshot } = event
+  if (previous && event.now < previous.now) return previous
+  if (previous?.now === event.now && previous.range === event.range) return previous
+  if (reset) return snapshot
+  if (!previous || previous.range !== snapshot.range) return previous
 
-  const retained = previous.history.filter(
-    (row) => first !== null && row.at >= first && row.at < from,
-  )
-  return { ...snapshot, history: retained.concat(snapshot.history) }
+  // Empty buckets are explicit. A delayed repair replaces only its own
+  // timestamp, without erasing more recent measurements.
+  const history = new Map<number, Bucket>()
+  for (const bucket of previous.history) {
+    if (first !== null && bucket.at >= first) history.set(bucket.at, bucket)
+  }
+
+  for (const bucket of snapshot.history) history.set(bucket.at, bucket)
+  return { ...snapshot, history: [...history.values()] }
 }
 
 const telemetry = createSlice({

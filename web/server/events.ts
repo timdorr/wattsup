@@ -1,53 +1,61 @@
 import type { Snapshot, Update } from '../model.ts'
+import type { RangeKey } from '../ranges.ts'
 
 const encoder = new TextEncoder()
 
-function frame(snapshot: Snapshot, from: number | null = null) {
-  const { history } = snapshot
+type Client = ReadableStreamDefaultController<Uint8Array>
+
+function frame(snapshot: Snapshot, reset: boolean, history = snapshot.history) {
   const event: Update = {
     ...snapshot,
-    first: history[0]?.at ?? null,
-    from,
-    history: from === null ? history : history.filter((row) => row.at >= from),
+    first: snapshot.history[0]?.at ?? null,
+    reset,
+    history,
   }
 
   return encoder.encode('data: ' + JSON.stringify(event) + '\n\n')
 }
 
+function signatures(snapshot: Snapshot) {
+  return new Map(snapshot.history.map((bucket) => [bucket.at, JSON.stringify(bucket)]))
+}
+
 export function createEvents() {
-  const clients = new Set<ReadableStreamDefaultController<Uint8Array>>()
-  let previous = new Map<number, string>()
+  const clients = new Map<Client, RangeKey>()
+  const previous = new Map<RangeKey, Map<number, string>>()
 
-  function publish(snapshot: Snapshot) {
-    if (!clients.size) return
+  function publish(snapshotFor: (range: RangeKey) => Snapshot) {
+    // Each subscribed range needs at most one diff and one encoded message,
+    // even if many clients are looking at the same chart.
+    const messages = new Map<RangeKey, Uint8Array>()
 
-    // Compare once per tick, independent of viewer count. The full snapshot
-    // on every connection also repairs gaps after sleep and server restarts.
-    const next = new Map<number, string>()
-    let from: number | null = null
-    for (const bucket of snapshot.history) {
-      const serialized = JSON.stringify(bucket)
-      next.set(bucket.at, serialized)
-      if (previous.get(bucket.at) !== serialized) from ??= bucket.at
-    }
-
-    for (const at of previous.keys()) {
-      if (!next.has(at) && at >= (snapshot.history[0]?.at ?? Infinity)) {
-        from = Math.min(at, from ?? Infinity)
-      }
-    }
-    previous = next
-
-    const payload = frame(snapshot, from ?? snapshot.now + 1)
-
-    for (const client of clients) {
+    for (const [client, range] of clients) {
       if ((client.desiredSize ?? 0) <= 0) {
         clients.delete(client)
         client.close()
         continue
       }
 
-      client.enqueue(payload)
+      let message = messages.get(range)
+      if (!message) {
+        const snapshot = snapshotFor(range)
+        const before = previous.get(range)
+        const next = signatures(snapshot)
+        previous.set(range, next)
+
+        // At startup a stalled feed may only reveal its last timestamp
+        // during backfill. Replace the window when its end moves backwards.
+        const first = before?.keys().next().value
+        const reset = first === undefined || snapshot.history[0]?.at < first
+        const changes = reset
+          ? snapshot.history
+          : snapshot.history.filter((bucket) => before?.get(bucket.at) !== next.get(bucket.at))
+
+        message = frame(snapshot, reset, changes)
+        messages.set(range, message)
+      }
+
+      client.enqueue(message)
     }
   }
 
@@ -62,8 +70,10 @@ export function createEvents() {
             if (clients.delete(controller) && signal.aborted) controller.close()
             signal.removeEventListener('abort', disconnect)
           }
-          clients.add(controller)
-          controller.enqueue(frame(snapshot))
+
+          if (!previous.has(snapshot.range)) previous.set(snapshot.range, signatures(snapshot))
+          clients.set(controller, snapshot.range)
+          controller.enqueue(frame(snapshot, true))
 
           if (signal.aborted) disconnect()
           else signal.addEventListener('abort', disconnect, { once: true })

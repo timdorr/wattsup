@@ -1,4 +1,5 @@
 import type { Snapshot } from './model.ts'
+import { defaultRange, type RangeKey } from './ranges.ts'
 
 import { demo } from './server/demo.ts'
 import { createEvents } from './server/events.ts'
@@ -8,8 +9,8 @@ import { startSampler } from './server/sampler.ts'
 import { readSite } from './server/site.ts'
 
 interface Runtime {
-  snapshot(scenario: string): Snapshot
-  events(signal: AbortSignal, scenario: string): Response
+  snapshot(range?: RangeKey, scenario?: string): Snapshot
+  events(signal: AbortSignal, range: RangeKey, scenario?: string): Response
   close(): Promise<void>
 }
 
@@ -28,11 +29,12 @@ function liveRuntime() {
   const staleMs = Number(process.env.STALE_MS ?? 8000)
   if (!Number.isSafeInteger(staleMs) || staleMs <= 0) throw new Error('Invalid STALE_MS')
 
+  const stateDirectory = required('STATE_DIRECTORY')
   const monitor = createMonitor({
     site: process.env.SITE_NAME ?? 'Home',
     timeZone: site.timeZone,
     staleMs,
-    stateDirectory: required('STATE_DIRECTORY'),
+    stateDirectory,
     webhook: process.env.DELIVERY === 'live' ? required('SLACK_WEBHOOK_URL') : undefined,
     windows: {
       lossMs: Number(process.env.LOSS_MS ?? defaultWindows.lossMs),
@@ -42,15 +44,15 @@ function liveRuntime() {
     },
   })
 
-  const source = createSource(site, required('DATABASE_URL'))
-  return startSampler(source, monitor, site.timeZone, staleMs)
+  const source = createSource(site, required('DATABASE_URL'), stateDirectory)
+  return startSampler(source, monitor, site.timeZone, staleMs, site.thresholds)
 }
 
 function demoRuntime(): Runtime {
   const stream = createEvents()
   return {
-    snapshot: demo,
-    events: (signal, scenario) => stream.connect(signal, demo(scenario)),
+    snapshot: (range = defaultRange, scenario) => demo(scenario, range),
+    events: (signal, range, scenario) => stream.connect(signal, demo(scenario, range)),
     async close() {},
   }
 }

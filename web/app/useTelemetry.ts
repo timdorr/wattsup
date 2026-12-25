@@ -4,16 +4,31 @@ import { useDispatch, useSelector } from 'react-redux'
 import type { Snapshot, Update } from '../model'
 import { received, type AppState } from '../store'
 
+// A response can be in flight while the old stream receives a newer reading.
+// Adopt the requested chart without rolling back the independent live values.
+export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Snapshot {
+  if (initial.demo || !live || live.now < initial.now) return initial
+  if (initial.range === live.range) return live
+
+  const { range, history, historyLoading } = initial
+  return { ...live, range, history, historyLoading }
+}
+
 export function useTelemetry(initial: Snapshot) {
   const dispatch = useDispatch()
-  const snapshot = useSelector((state: AppState) => state.telemetry) ?? initial
+  const latestSnapshot = useSelector((state: AppState) => state.telemetry)
+  const snapshot = displayedSnapshot(initial, latestSnapshot)
   const [now, setNow] = useState(initial.now)
   const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
     if (initial.demo) return
 
-    const events = window.location.pathname.replace(/\/?$/, '/events')
+    const events = new URL(window.location.href)
+    events.pathname = events.pathname.replace(/\/?$/, '/events')
+    events.search = '?range=' + initial.range
+    events.hash = ''
+
     let stream: EventSource
     let lastEvent = Date.now()
     let latest: number | null = null
@@ -30,6 +45,7 @@ export function useTelemetry(initial: Snapshot) {
       stream.onerror = () => setReconnecting(true)
       stream.onmessage = (message) => {
         const event: Update = JSON.parse(message.data)
+        if (event.range !== initial.range) return
         if (event.now < initial.now || (latest !== null && event.now <= latest)) return
 
         latest = event.now
@@ -70,6 +86,8 @@ export function useTelemetry(initial: Snapshot) {
 
     return () => {
       clearInterval(timer)
+      stream.onmessage = null
+      stream.onerror = null
       stream.close()
       window.removeEventListener('online', resume)
       window.removeEventListener('pageshow', resume)
@@ -77,5 +95,9 @@ export function useTelemetry(initial: Snapshot) {
     }
   }, [dispatch, initial])
 
-  return { snapshot, now, reconnecting }
+  return {
+    snapshot,
+    now: initial.demo ? initial.now : Math.max(snapshot.now, now),
+    reconnecting,
+  }
 }

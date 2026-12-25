@@ -21,7 +21,11 @@ function setup() {
   const monitor = createMonitor(settings)
   const source = {
     poll,
-    summary: () => ({ history: initial.history.slice(-2), today: initial.today }),
+    summary: () => ({
+      historyLoading: false,
+      history: initial.history.slice(-2),
+      today: initial.today,
+    }),
     close: async () => {},
   }
 
@@ -109,7 +113,7 @@ test('concurrent streams share the sampler and reconnect with complete history',
 
     const resumed = viewer()
     const snapshot = await resumed.next()
-    expect(snapshot?.from).toBeNull()
+    expect(snapshot?.reset).toBe(true)
     expect(snapshot?.history).toHaveLength(2)
     resumed.close()
   } finally {

@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { windowMs, type Grid, type Reading } from '../model.ts'
+import type { Grid, Reading } from '../model.ts'
+import { rangeSpec } from '../ranges.ts'
+
 import { createDelivery, type Outbox } from './delivery.ts'
 
 export const defaultWindows = {
@@ -220,7 +222,7 @@ export function createMonitor(options: Options) {
     }
 
     const outages = state.completed.filter(
-      (interval) => interval.end !== null && interval.end > now - windowMs,
+      (interval) => interval.end !== null && interval.end > now - rangeSpec('30d').windowMs,
     )
     if (outage) outages.push({ start: outage.start, end: null })
 

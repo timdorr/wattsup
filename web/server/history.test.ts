@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 
 import type { Reading } from '../model.ts'
+import { midnight } from '../time.ts'
 
-import { buckets, createHistory, integrate, midnight } from './history.ts'
+import { createHistory, integrate } from './history.ts'
 
 function frame(at: number, grid = 1000): Reading {
   return {
@@ -19,7 +20,9 @@ function frame(at: number, grid = 1000): Reading {
 
 test('retains spikes, zeroes and empty 20-second windows separately', () => {
   const rows = [frame(100, 0), frame(1500, 8000), frame(2400, 0), frame(45_000, -10)]
-  const chart = buckets(rows, 45_000)
+  const history = createHistory('UTC')
+  history.record(rows)
+  const chart = history.summary(45_000, '3h').history
 
   expect(chart).toHaveLength(540)
   expect(chart.at(-3)).toMatchObject({ at: 0, grid: 0, min: { grid: 0 }, max: { grid: 8000 } })
@@ -80,8 +83,76 @@ test('freezes the chart window at the last real observation during a stall', () 
   const history = createHistory('UTC')
   history.record([frame(50_000)])
 
-  const stalled = history.summary(180_000)
+  const stalled = history.summary(180_000, '3h')
 
   expect(stalled.today.incomplete).toBe(true)
   expect(stalled.history.at(-1)).toMatchObject({ at: 40_000, home: 1800 })
+})
+
+test.each([
+  ['1h', 5, 720],
+  ['3h', 20, 540],
+  ['6h', 30, 720],
+  ['12h', 60, 720],
+  ['24h', 120, 720],
+  ['2d', 300, 576],
+  ['7d', 900, 672],
+  ['14d', 1800, 672],
+  ['30d', 3600, 720],
+] as const)(
+  'rolls %s on fixed elapsed-time boundaries without changing daily energy',
+  (key, seconds, count) => {
+    const width = seconds * 1000
+    const history = createHistory('UTC')
+    history.record([frame(-1000), frame(100), frame(700, 10000), frame(1400, -200)])
+
+    const today = history.summary(1400).today
+    const result = history.summary(1400, key)
+    expect(result.today).toEqual(today)
+    expect(result.history).toHaveLength(count)
+    expect(result.history[0].at).toBe(-(count - 1) * width)
+    expect(result.history.at(-1)).toMatchObject({
+      at: 0,
+      grid: -200,
+      min: { grid: -200 },
+      max: { grid: 10000 },
+    })
+
+    history.record([frame(width + 500, 0)])
+    const shifted = history.summary(width + 500, key)
+    expect(shifted.history[0].at).toBe(-(count - 2) * width)
+    expect(shifted.history.at(-1)).toMatchObject({ at: width, grid: 0 })
+  },
+)
+
+test('recent and compacted hours agree on extrema, last valid values and gaps', () => {
+  const hour = 3_600_000
+  const history = createHistory('UTC')
+  const values = [frame(100, -10), frame(350_000, 15_000), frame(900_000, 0)]
+  const end = 28 * hour
+
+  history.record([...values, frame(end)])
+  const before = history.summary(end, '30d')
+  const pages = history.expire(end)
+  expect(pages).toHaveLength(1)
+  expect(pages[0]).toHaveLength(12)
+
+  const after = history.summary(end, '30d')
+  expect(after).toEqual(before)
+  expect(after.history.find((bucket) => bucket.at === 0)).toMatchObject({
+    grid: 0,
+    min: { grid: -10 },
+    max: { grid: 15_000 },
+  })
+  expect(after.history.find((bucket) => bucket.at === hour)?.grid).toBeNull()
+
+  const restored = createHistory('UTC')
+  restored.archive(pages[0])
+  restored.record([frame(end)])
+
+  expect(restored.summary(end, '30d')).toEqual(after)
+  expect(
+    restored.summary(end, '2d').history.find((bucket) => bucket.at === 600_000)?.grid,
+  ).toBeNull()
+  expect(restored.summary(end, '1h').history.at(-1)?.grid).toBe(1000)
 })

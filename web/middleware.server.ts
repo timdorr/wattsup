@@ -1,5 +1,6 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
+import { parseRange } from './ranges.ts'
 import { runtime } from './runtime.server.ts'
 import { statusResponse } from './server/status.ts'
 
@@ -21,9 +22,15 @@ export const middleware: RequestMiddleware[] = [
     }
 
     if (path === '/events') {
-      return runtime().events(request.signal, url.searchParams.get('scenario') ?? 'normal')
+      const ranges = url.searchParams.getAll('range')
+      const range = parseRange(ranges.length === 1 ? ranges[0] : null)
+      return runtime().events(
+        request.signal,
+        range,
+        url.searchParams.get('scenario') ?? 'normal',
+      )
     }
 
-    return statusResponse(runtime().snapshot('normal'))
+    return statusResponse(runtime().snapshot())
   },
 ]
