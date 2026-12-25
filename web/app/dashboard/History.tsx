@@ -1,6 +1,9 @@
 import type { Bucket, Grid } from '../../model'
 import type { RangeKey } from '../../ranges'
 
+import type { Thresholds } from '../../thresholds'
+
+import { Crosshair } from './Inspection'
 import { Icon } from './icons'
 import { RangeSelector } from './RangeSelector'
 import { timeline } from './timeline'
@@ -10,6 +13,8 @@ const width = 1100
 
 interface HistoryProps {
   history: Bucket[]
+  gapMs: number
+  thresholds: Thresholds
   outages: Grid['outages']
   end: number
   timeZone: string
@@ -73,6 +78,8 @@ function limits(history: Bucket[]) {
 
 interface PlotProps {
   history: Bucket[]
+  gapMs: number
+  thresholds: Thresholds
   outages: Grid['outages']
   axis: ReturnType<typeof timeline>
   stale: boolean
@@ -119,7 +126,7 @@ function TimeGrid({ axis, outages }: Pick<PlotProps, 'axis' | 'outages'>) {
   )
 }
 
-function Plot({ history, outages, axis, stale, signed, limit }: PlotProps) {
+function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds }: PlotProps) {
   const { ticks, bucketMs, position } = axis
   const height = signed ? 175 : 183
   const labels = signed ? [`+${limit} kW`, 0, `−${limit}`] : [`${limit} kW`, limit / 2, 0]
@@ -133,13 +140,20 @@ function Plot({ history, outages, axis, stale, signed, limit }: PlotProps) {
 
   // Avoid hiding one endpoint behind the other when the lines converge.
   const overlap = a != null && b != null && Math.abs(y(a) - y(b)) < 18
-  const chart = { history, x, y, width, height, bucketMs, showTip: !stale && !overlap }
+  const chart = {
+    history,
+    x,
+    y,
+    width,
+    height,
+    bucketMs,
+    gapMs,
+    thresholds,
+    showTip: !stale && !overlap,
+  }
 
   return (
-    <div
-      aria-hidden="true"
-      className="ml-97 font-number tabular-nums text-muted narrow:ml-100 narrow:mr-40"
-    >
+    <div className="ml-97 font-number tabular-nums text-muted narrow:ml-100 narrow:mr-40">
       <div className="relative h-(--plot-height)">
         {labels.map((label, index) => (
           <div
@@ -156,10 +170,12 @@ function Plot({ history, outages, axis, stale, signed, limit }: PlotProps) {
 
         <TimeGrid axis={axis} outages={outages} />
 
-        <svg className="absolute size-full overflow-visible">
+        <svg aria-hidden="true" className="absolute size-full overflow-visible">
           <Trace series={primary} {...chart} />
           <Trace series={secondary} {...chart} />
         </svg>
+
+        <Crosshair series={[primary, secondary]} x={x} y={y} width={width} height={height} />
       </div>
 
       {signed && (
@@ -184,7 +200,14 @@ export function History(props: HistoryProps) {
   const { history, outages, range, stale, end, timeZone } = props
   const { generation, exchange } = limits(history)
   const axis = timeline(range, end, timeZone)
-  const plots = { history, outages, axis, stale }
+  const plots = {
+    history,
+    outages,
+    axis,
+    stale,
+    gapMs: props.gapMs,
+    thresholds: props.thresholds,
+  }
 
   return (
     <section

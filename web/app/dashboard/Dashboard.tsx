@@ -3,6 +3,7 @@ import type { RangeKey } from '../../ranges'
 
 import { Header } from './Header'
 import { History } from './History'
+import { Inspection } from './Inspection'
 import { Readings } from './Readings'
 import { BatteryLevel, Totals } from './Summary'
 
@@ -21,7 +22,15 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
   const stale = !reading || now - reading.at > snapshot.staleMs
   const end = reading?.at ?? grid.lastGood ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
-  const chart = { history, range, end, timeZone, stale }
+  const chart = {
+    history,
+    range,
+    end,
+    timeZone,
+    stale,
+    gapMs: snapshot.chartGapMs,
+    thresholds: snapshot.thresholds,
+  }
 
   return (
     <main
@@ -38,27 +47,30 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
 
       <Readings snapshot={snapshot} stale={stale} clock={clock} />
 
-      <div
-        className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
+      <Inspection key={range} range={range} history={history} end={end} timeZone={timeZone}>
+        <div
+          className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
           gap-x-62 narrow:grid-cols-1 narrow:grid-rows-none"
-      >
-        <BatteryLevel
-          clock={clock}
-          {...chart}
-          soc={reading?.soc ?? null}
-          thresholds={snapshot.thresholds}
-        />
+        >
+          <BatteryLevel clock={clock} {...chart} soc={reading?.soc ?? null} />
 
-        <History
-          {...chart}
-          outages={grid.outages}
-          loading={snapshot.historyLoading}
-          pendingRange={pendingRange}
-          onRangeChange={onRangeChange}
-        />
+          <History
+            {...chart}
+            outages={grid.outages}
+            loading={snapshot.historyLoading}
+            pendingRange={pendingRange}
+            onRangeChange={onRangeChange}
+          />
 
-        <Totals today={snapshot.today} end={end} stale={stale} clock={clock} />
-      </div>
+          <Totals
+            dailyPower={snapshot.dailyPower}
+            today={snapshot.today}
+            end={end}
+            stale={stale}
+            clock={clock}
+          />
+        </div>
+      </Inspection>
     </main>
   )
 }

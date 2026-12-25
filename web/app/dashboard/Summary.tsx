@@ -1,8 +1,10 @@
-import type { Bucket, Today } from '../../model'
+import type { Bucket, Today, PowerPoint } from '../../model'
 import { rangeSpec, type RangeKey } from '../../ranges'
 import { chargeColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
+import { Crosshair } from './Inspection'
+import { Sparkline } from './Sparkline'
 import { Trace } from './Trace'
 
 interface SummaryProps {
@@ -13,6 +15,7 @@ interface SummaryProps {
 
 interface LevelProps extends SummaryProps {
   history: Bucket[]
+  gapMs: number
   soc: number | null
   thresholds: Thresholds
   range: RangeKey
@@ -28,6 +31,7 @@ export function BatteryLevel({
   timeZone,
   range,
   thresholds,
+  gapMs,
 }: LevelProps) {
   const { windowMs, bucketMs } = rangeSpec(range)
   const levels = history.flatMap(({ min, max }) => [min.soc, max.soc]).filter((n) => n !== null)
@@ -70,40 +74,43 @@ export function BatteryLevel({
         )}
       </div>
 
-      <svg
-        className="mt-38 h-(--level-height) w-full overflow-visible narrow:mt-28"
-        aria-hidden="true"
-      >
-        <Trace
-          series="soc"
-          history={history}
-          bucketMs={bucketMs}
-          x={x}
-          y={y}
-          width={470}
-          height={110}
-          showTip={!stale}
-        />
-
-        {first != null && (
-          <circle
-            cx="1%"
-            cy={`${(y(first) * 100) / 110}%`}
-            className="fill-battery [r:0.28rem] narrow:[r:3px]"
+      <div className="relative mt-38 h-(--level-height) narrow:mt-28">
+        <svg className="size-full overflow-visible" aria-hidden="true">
+          <Trace
+            series="soc"
+            history={history}
+            bucketMs={bucketMs}
+            gapMs={gapMs}
+            thresholds={thresholds}
+            x={x}
+            y={y}
+            width={470}
+            height={110}
+            showTip={!stale}
           />
-        )}
 
-        {first != null && !longRange && (
-          <text
-            y={y(first) > 50 ? '28%' : '82%'}
-            className="fill-label stroke-canvas font-number text-tick"
-            paintOrder="stroke"
-            strokeWidth="4"
-          >
-            {Math.round(first)}%
-          </text>
-        )}
-      </svg>
+          {first != null && (
+            <circle
+              cx="1%"
+              cy={`${(y(first) * 100) / 110}%`}
+              className="fill-battery [r:0.28rem] narrow:[r:3px]"
+            />
+          )}
+
+          {first != null && !longRange && (
+            <text
+              y={y(first) > 50 ? '28%' : '82%'}
+              className="fill-label stroke-canvas font-number text-tick"
+              paintOrder="stroke"
+              strokeWidth="4"
+            >
+              {Math.round(first)}%
+            </text>
+          )}
+        </svg>
+
+        <Crosshair series={['soc']} x={x} y={y} width={470} height={110} />
+      </div>
 
       <div className="mt-13 flex justify-between text-caption text-muted">
         <span>
@@ -116,12 +123,21 @@ export function BatteryLevel({
   )
 }
 
-export function Totals({ today, stale, end, clock }: SummaryProps & { today: Today }) {
+interface TotalsProps extends SummaryProps {
+  today: Today
+  dailyPower: PowerPoint[]
+}
+
+export function Totals({ today, dailyPower, stale, end, clock }: TotalsProps) {
+  const exchangePeak = Math.max(
+    0,
+    ...dailyPower.map((row) => Math.max(row.imported ?? 0, row.exported ?? 0)),
+  )
   const metrics = [
-    { label: 'Solar generated', value: today.solar, color: 'text-solar' },
-    { label: 'Home used', value: today.home, color: 'text-home' },
-    { label: 'Grid import', value: today.imported, icon: 'up' },
-    { label: 'Grid export', value: today.exported, icon: 'down' },
+    { label: 'Solar generated', field: 'solar', color: 'text-solar' },
+    { label: 'Home used', field: 'home', color: 'text-home' },
+    { label: 'Grid import', field: 'imported', icon: 'up' },
+    { label: 'Grid export', field: 'exported', icon: 'down' },
   ] as const
 
   return (
@@ -134,16 +150,22 @@ export function Totals({ today, stale, end, clock }: SummaryProps & { today: Tod
           <h2 className="font-heading text-title font-bold tracking-[-0.02em]">Today</h2>
 
           <span className="text-tick text-muted">
-            {today.incomplete && <span className="text-warning">Incomplete · </span>}
-            {stale && !today.incomplete && `To ${clock.format(end)} · `}
+            {stale && `To ${clock.format(end)} · `}
             kWh
           </span>
         </div>
 
         <dl className="mt-33 grid gap-y-(--total-gap)">
           {metrics.map((metric) => (
-            <div key={metric.label} className="flex items-baseline justify-between">
-              <dt className="flex items-center gap-10 text-legend tracking-[-0.008em] text-label">
+            <div key={metric.label} className="relative flex items-baseline justify-between">
+              <Sparkline
+                field={metric.field}
+                points={dailyPower}
+                color={'color' in metric ? metric.color : 'text-grid'}
+                peak={'icon' in metric ? exchangePeak : undefined}
+              />
+
+              <dt className="relative flex items-center gap-10 text-legend tracking-[-0.008em] text-label">
                 {'icon' in metric ? (
                   <Icon name={metric.icon} className="size-24 text-grid" />
                 ) : (
@@ -152,8 +174,8 @@ export function Totals({ today, stale, end, clock }: SummaryProps & { today: Tod
                 {metric.label}
               </dt>
 
-              <dd className="font-number text-total font-bold tabular-nums tracking-[-0.016em]">
-                {metric.value.toFixed(1)}
+              <dd className="relative font-number text-total font-bold tabular-nums tracking-[-0.016em]">
+                {today[metric.field].toFixed(1)}
               </dd>
             </div>
           ))}
