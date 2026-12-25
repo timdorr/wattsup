@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 
 import type { Snapshot, Update } from '../model'
-import { demo } from '../server/demo'
+import { fixture } from '../tests/fixtures'
 import { mergeUpdate } from '../store'
 import { displayedSnapshot } from './useTelemetry'
 
@@ -10,7 +10,7 @@ function update(snapshot: Snapshot): Update {
 }
 
 test('sparse changes repair an earlier bucket, advance the window and retain newer rows', () => {
-  const start = demo('normal', '3h')
+  const start = fixture('normal', '3h')
   const [, second, third] = start.history
   const latest = start.history.at(-1)!
   const repaired = { ...second, solar: 7000 }
@@ -22,8 +22,11 @@ test('sparse changes repair an earlier bucket, advance the window and retain new
     now: start.now + 20_000,
     first: second.at,
     history: [repaired, added],
+    dailyPower: [{ ...start.dailyPower[3], exported: 2210 }],
   }
   const result = mergeUpdate(start, repair)
+  expect(result?.dailyPower).toHaveLength(start.dailyPower.length)
+  expect(result?.dailyPower[3].exported).toBe(2210)
   expect(result?.history).toHaveLength(540)
   expect(result?.history.slice(0, 2)).toEqual([repaired, third])
   expect(result?.history.slice(-2)).toEqual([latest, added])
@@ -32,15 +35,15 @@ test('sparse changes repair an earlier bucket, advance the window and retain new
 })
 
 test('an incremental message for another range cannot replace the selected history', () => {
-  const start = demo('dip', '1h')
-  const current = demo('normal', '7d')
+  const start = fixture('dip', '1h')
+  const current = fixture('normal', '7d')
   expect(mergeUpdate(start, { ...update(current), reset: false })).toBe(start)
   expect(mergeUpdate(start, update(current))).toEqual(current)
 })
 
 test('a delayed loader can change the chart but cannot rewind live readings or totals', () => {
-  const live = { ...demo('normal', '1h'), demo: false }
-  const requested = { ...demo('dip', '30d'), demo: false }
+  const live = { ...fixture('normal', '1h') }
+  const requested = { ...fixture('dip', '30d') }
 
   const displayed = displayedSnapshot(requested, live)
   expect(displayed.history).toBe(requested.history)
@@ -50,8 +53,8 @@ test('a delayed loader can change the chart but cannot rewind live readings or t
 })
 
 test('a reset at the same timestamp switches ranges before the next incremental update', () => {
-  const next = demo('normal', '7d')
-  const reset = mergeUpdate(demo(), update(next))
+  const next = fixture('normal', '7d')
+  const reset = mergeUpdate(fixture(), update(next))
   expect(reset?.range).toBe('7d')
 
   const tick = { ...update(next), reset: false, history: [], now: next.now + 1000 }

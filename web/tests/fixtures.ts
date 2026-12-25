@@ -9,6 +9,16 @@ const outageStart = 216
 // The four views share one synthetic morning. Each time is in minutes after 9 AM.
 // Daily energy is a fixture too, including the hours before the charts begin.
 const scenes = {
+  charge: {
+    time: 210,
+    reading: { solar: 36000, home: 5600, battery: -20300, grid: -10100, soc: 46 },
+    energy: { solar: 61.2, home: 48.2, imported: 2.6, exported: 6.4 },
+  },
+  discharge: {
+    time: 210,
+    reading: { solar: 3700, home: 29800, battery: 19200, grid: 6900, soc: 16 },
+    energy: { solar: 43.5, home: 72.7, imported: 8.2, exported: 1.4 },
+  },
   normal: {
     time: 210,
     reading: { solar: 18_400, home: 6200, battery: -10_000, grid: -2200, soc: 78 },
@@ -114,25 +124,62 @@ function historyPoint(time: number): Values {
   return { solar, home, battery, grid: net - battery, soc }
 }
 
-export function demo(scenario = 'normal', range: RangeKey = defaultRange): Snapshot {
-  const { bucketCount, bucketMs } = rangeSpec(range)
-  const failure = scenario === 'failure'
-  const outage = scenario === 'outage'
-  const key = scenario === 'dip' || scenario === 'outage' ? scenario : 'normal'
-  const { time, reading, energy } = scenes[key]
+function scenePoint(name: string, t: number) {
+  const scene = scenes[name as keyof typeof scenes] ?? scenes.normal
+  if (t === scene.time) return { ...scene.reading }
+  if ((name !== 'charge' && name !== 'discharge') || t < 140) return historyPoint(t)
 
+  const phase = Math.cos((scene.time - t) / 9)
+  const charging = name === 'charge'
+  const magnitude = (phase + 1) / 2
+  const solar = Math.round(charging ? 9200 + 26800 * magnitude : 3700 + 18000 * (1 - magnitude))
+  const home = Math.round(charging ? 5600 + 21800 * (1 - magnitude) : 4200 + 25600 * magnitude)
+  const battery = Math.round(scene.reading.battery * phase)
+  const soc = scene.reading.soc + (charging ? -1 : 1) * Math.sin((scene.time - t) / 9) * 4
+
+  return { solar, home, battery, grid: home - solar - battery, soc }
+}
+
+export function fixtureObservation(at: number, name: string) {
+  const second = Math.round(at / 1000) * 1000
+  return { at: second, ...scenePoint(name, (second - nineAM) / minute) }
+}
+
+function daily(time: number, scene: string) {
+  const points = []
+  for (let t = -540; t <= time; t += 5) {
+    const input = scenePoint(scene, t)
+    const flow = t < -320 ? 1200 + 800 * Math.sin(t / 29) : (input.grid ?? 0)
+    points.push({
+      at: nineAM + t * minute,
+      solar: input.solar,
+      home: input.home,
+      imported: Math.max(0, flow),
+      exported: Math.max(0, -flow),
+    })
+  }
+  return points
+}
+
+export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snapshot {
+  const { bucketCount, bucketMs } = rangeSpec(range)
+  const failure = scene === 'failure'
+  const outage = scene === 'outage'
+  const { time, energy, reading } = scenes[scene as keyof typeof scenes] ?? scenes.normal
   const at = nineAM + time * minute
   const utility = outage ? 'down' : 'up'
   const since = outage ? nineAM + outageStart * minute : null
   const history: Bucket[] = []
 
   for (let i = bucketCount; i > 0; i--) {
-    const values = i === 1 ? reading : historyPoint(time - ((i - 1) * bucketMs) / minute)
+    const t = time - ((i - 1) * bucketMs) / minute
+    const values = scenePoint(scene, t)
     history.push({ at: at - i * bucketMs, ...values, min: values, max: values })
   }
 
   return {
-    demo: true,
+    dailyPower: daily(time, scene),
+    chartGapMs: 15_000,
     range,
     historyLoading: false,
     thresholds: defaultThresholds,
@@ -141,6 +188,7 @@ export function demo(scenario = 'normal', range: RangeKey = defaultRange): Snaps
     staleMs: 5000,
     reading: { at, ...reading, utility, backup: outage },
     grid: {
+      evidence: failure ? 'unknown' : 'verified',
       state: failure ? 'unknown' : utility,
       backup: outage,
       since,

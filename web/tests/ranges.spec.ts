@@ -1,10 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+
+import { test } from './browser.ts'
 
 import { rangeOptions } from '../ranges.ts'
 
-test('range bookmarks work under the mount and preserve other parameters', async ({ page }) => {
+test('range bookmarks work under the mount and preserve other parameters', async ({
+  page,
+  feed,
+}) => {
   const selector = page.getByRole('combobox', { name: 'History range' })
-  await page.goto('/wattsup?scenario=dip&range=bad&tag=a&tag=b')
+  feed.show('dip')
+  await page.goto('/wattsup?range=bad&tag=a&tag=b')
   await expect(selector).toHaveValue('1h')
 
   await page.evaluate(() => {
@@ -59,9 +65,9 @@ test('a later selection supersedes a slow loader without losing the previous dis
   await expect(selector).toHaveValue('12h')
 })
 
-test('two viewers can browse separate ranges', async ({ browser }) => {
-  const tv = await browser.newPage()
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+test('two viewers can browse separate ranges', async ({ browser, baseURL }) => {
+  const tv = await browser.newPage({ baseURL })
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } })
   try {
     await Promise.all([tv.goto('/wattsup?range=7d'), phone.goto('/wattsup')])
 

@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest'
 
 import { parseRange, rangeOptions, rangeSpec } from '../ranges.ts'
-import { demo } from './demo.ts'
+import { fixture } from '../tests/fixtures.ts'
 
 test.each(rangeOptions)(
-  '%s has a bounded, complete demo window and the same live state',
+  '%s has a bounded, complete fixture window and the same live state',
   (range) => {
     const { bucketMs, bucketCount, windowMs } = rangeSpec(range)
-    const snapshot = demo('normal', range)
-    const base = demo()
+    const snapshot = fixture('normal', range)
+    const base = fixture()
     expect(snapshot.history).toHaveLength(bucketCount)
     expect(bucketCount).toBeLessThanOrEqual(720)
     expect(snapshot.history[0].at).toBe(snapshot.now - windowMs)

@@ -7,7 +7,7 @@ import { received, type AppState } from '../store'
 // A response can be in flight while the old stream receives a newer reading.
 // Adopt the requested chart without rolling back the independent live values.
 export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Snapshot {
-  if (initial.demo || !live || live.now < initial.now) return initial
+  if (!live || live.now < initial.now) return initial
   if (initial.range === live.range) return live
 
   const { range, history, historyLoading } = initial
@@ -22,8 +22,6 @@ export function useTelemetry(initial: Snapshot) {
   const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
-    if (initial.demo) return
-
     const events = new URL(window.location.href)
     events.pathname = events.pathname.replace(/\/?$/, '/events')
     events.search = '?range=' + initial.range
@@ -97,7 +95,7 @@ export function useTelemetry(initial: Snapshot) {
 
   return {
     snapshot,
-    now: initial.demo ? initial.now : Math.max(snapshot.now, now),
+    now: Math.max(snapshot.now, now),
     reconnecting,
   }
 }

@@ -49,7 +49,7 @@ function banner({ now, snapshot, stale, reconnecting, clock }: HeaderProps) {
 
 export function Header(props: HeaderProps) {
   const { snapshot, now, stale, reconnecting } = props
-  const { demo, reading, timeZone } = snapshot
+  const { reading, timeZone } = snapshot
 
   const notice = banner(props)
   const reconnectingDuringOutage = reconnecting && !stale && snapshot.grid.state === 'down'
@@ -81,16 +81,6 @@ export function Header(props: HeaderProps) {
         </svg>
         WattsUp
       </h1>
-
-      {demo && (
-        <span
-          className={`ml-32 rounded-lg px-18 py-9 narrow:ml-12 narrow:px-10
-            text-badge font-bold tracking-[0.08em] uppercase
-            ${notice ? 'bg-white/10 text-label' : 'bg-[#273343] text-muted'}`}
-        >
-          Demo
-        </span>
-      )}
 
       {notice ? (
         <div

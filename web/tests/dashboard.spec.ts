@@ -1,8 +1,12 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+
+import { test } from './browser.ts'
 
 const cases = {
   normal: ['12:30:00 PM', '18.4', '6.2', '10.0', 'Charging', '2.2', 'Exporting', '78%'],
   dip: ['11:42:00 AM', '2.7', '10.0', '4.0', 'Discharging', '3.3', 'Importing', '73%'],
+  charge: ['36.0', '20.3', 'Charging', '10.1', 'Exporting', '46%'],
+  discharge: ['29.8', '19.2', 'Discharging', '6.9', 'Importing', '16%'],
   outage: [
     '12:45:00 PM',
     'Grid outage',
@@ -27,7 +31,7 @@ const cases = {
 
 for (const [scenario, expected] of Object.entries(cases)) {
   for (const width of [1280, 1920]) {
-    test(`${scenario} at ${width}`, async ({ page }, testInfo) => {
+    test(`${scenario} at ${width}`, async ({ page, feed }, testInfo) => {
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
       page.on('console', (message) => {
@@ -35,10 +39,11 @@ for (const [scenario, expected] of Object.entries(cases)) {
       })
 
       await page.setViewportSize({ width, height: (width * 9) / 16 })
-      await page.goto('/?scenario=' + scenario)
+      feed.show(scenario)
+      await page.goto('/')
       await page.evaluate(() => document.fonts.ready)
       const dashboard = page.locator('main')
-      for (const label of ['Demo', ...expected]) await expect(dashboard).toContainText(label)
+      for (const label of expected) await expect(dashboard).toContainText(label)
 
       const fits = await dashboard.evaluate((el) => {
         const { right, bottom } = el.getBoundingClientRect()
@@ -68,15 +73,21 @@ const layouts = [
 ]
 
 for (const { width, height, range, scenario } of layouts) {
-  test(`responsive ${width}x${height} at ${range}`, async ({ browser }, testInfo) => {
+  test(`responsive ${width}x${height} at ${range}`, async ({
+    browser,
+    feed,
+    baseURL,
+  }, testInfo) => {
     const mobile = width < 960
     const page = await browser.newPage({
+      baseURL,
       viewport: { width, height },
       isMobile: mobile,
       hasTouch: mobile,
     })
 
-    await page.goto(`/wattsup?scenario=${scenario}&range=${range}`)
+    feed.show(scenario)
+    await page.goto(`/wattsup?range=${range}`)
     await page.evaluate(() => document.fonts.ready)
     const select = page.getByRole('combobox', { name: 'History range' })
     await expect(select).toHaveValue(range)
@@ -145,12 +156,17 @@ test('nginx mount owns its assets and serves the dashboard directly', async ({
   expect(paths).toContain('/wattsup')
   expect(paths.some((path) => path.endsWith('.css'))).toBe(true)
   expect(
-    paths.every((path) => path === '/wattsup' || path.startsWith('/wattsup/assets/')),
+    paths.every(
+      (path) =>
+        path === '/wattsup' ||
+        path === '/wattsup/events' ||
+        path.startsWith('/wattsup/assets/'),
+    ),
   ).toBe(true)
 
-  const canonical = await request.get('/wattsup/?scenario=dip', { maxRedirects: 0 })
+  const canonical = await request.get('/wattsup/?range=7d', { maxRedirects: 0 })
   expect(canonical.status()).toBe(308)
-  expect(canonical.headers().location).toBe('/wattsup?scenario=dip')
+  expect(canonical.headers().location).toBe('/wattsup?range=7d')
 
   expect((await request.get('/tv')).status()).toBe(404)
   expect((await request.get('/wattsup/tv')).status()).toBe(404)

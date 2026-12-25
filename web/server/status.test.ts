@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 
-import { demo } from './demo.ts'
+import { fixture } from '../tests/fixtures.ts'
 import { status, statusResponse } from './status.ts'
 
 test('no usable measurement yet returns an uncached 503', async () => {
-  const snapshot = demo()
+  const snapshot = fixture()
   snapshot.reading = null
   snapshot.grid.lastGood = null
 
@@ -15,7 +15,7 @@ test('no usable measurement yet returns an uncached 503', async () => {
 })
 
 test('signed watts become magnitudes, independent of utility availability', () => {
-  const sample = demo()
+  const sample = fixture()
   sample.grid.state = 'unknown'
   expect(status(sample)).toEqual({
     measured_at: new Date(sample.reading!.at).toISOString(),
@@ -43,7 +43,7 @@ test('signed watts become magnitudes, independent of utility availability', () =
 })
 
 test('outages can be live and survive a loss of data without stale values', () => {
-  const sample = demo('outage')
+  const sample = fixture('outage')
   const since = new Date(sample.grid.since!).toISOString()
   expect(status(sample)).toMatchObject({
     status: 'live',

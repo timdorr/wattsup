@@ -7,8 +7,7 @@ import { runtime } from '../runtime.server'
 
 export function loader({ search }: Route.LoaderArgs) {
   const range = parseRange(search.range)
-  const scenario = typeof search.scenario === 'string' ? search.scenario : 'normal'
-  const snapshot = runtime().snapshot(range, scenario)
+  const snapshot = runtime().snapshot(range)
 
   return response({ snapshot }, { headers: { 'Cache-Control': 'no-store' } })
 }
