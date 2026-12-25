@@ -1,6 +1,5 @@
 SITE_FILE=/etc/wattsup-web/site.json
 SITE_NAME=Home
 DATABASE_URL=local
-TOKEN_FILE=/etc/wattsup-web/tokens
 DELIVERY=dry-run
 PORT=3210

@@ -1,47 +1,17 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-
 import { expect, test } from 'vitest'
 
 import { demo } from './demo.ts'
 import { status, statusResponse } from './status.ts'
 
-test('clients authenticate independently and revocation takes effect without restart', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'clients-'))
-  const file = join(directory, 'tokens')
-  const phone = randomBytes(32).toString('hex')
-  const widget = randomBytes(32).toString('hex')
-  const hash = (value: string) => createHash('sha256').update(value).digest('hex')
-
+test('no usable measurement yet returns an uncached 503', async () => {
   const snapshot = demo()
+  snapshot.reading = null
+  snapshot.grid.lastGood = null
 
-  function get(authorization = '') {
-    const request = new Request('https://example.test/api/v1/status', {
-      headers: { authorization },
-    })
-    return statusResponse(request, () => snapshot, file)
-  }
-
-  try {
-    writeFileSync(file, `phone ${hash(phone)}\nwidget ${hash(widget)}\n`)
-
-    expect(get().status).toBe(401)
-    expect(get(phone).status).toBe(401)
-    expect(get('Bearer ' + phone).status).toBe(200)
-    expect(get('Bearer ' + widget).headers.get('Cache-Control')).toBe('no-store')
-
-    writeFileSync(file, 'widget ' + hash(widget))
-    expect(get('Bearer ' + phone).status).toBe(401)
-    expect(get('Bearer ' + widget).status).toBe(200)
-
-    snapshot.reading = null
-    snapshot.grid.lastGood = null
-    expect(get('Bearer ' + widget).status).toBe(503)
-  } finally {
-    rmSync(directory, { recursive: true })
-  }
+  const response = statusResponse(snapshot)
+  expect(response.status).toBe(503)
+  expect(response.headers.get('Cache-Control')).toBe('no-store')
+  expect(await response.json()).toEqual({ error: 'No measurement yet' })
 })
 
 test('signed watts become magnitudes, independent of utility availability', () => {

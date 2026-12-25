@@ -6,7 +6,8 @@ import { statusResponse } from './server/status.ts'
 export const middleware: RequestMiddleware[] = [
   ({ request }) => {
     const url = new URL(request.url)
-    if (url.pathname !== '/api/v1/status' && url.pathname !== '/events') return
+    const path = url.pathname.replace(/^\/wattsup\//, '/')
+    if (path !== '/api/v1/status' && path !== '/events') return
 
     if (request.method !== 'GET') {
       return new Response(null, {
@@ -15,10 +16,10 @@ export const middleware: RequestMiddleware[] = [
       })
     }
 
-    if (url.pathname === '/events') {
+    if (path === '/events') {
       return runtime().events(request.signal, url.searchParams.get('scenario') ?? 'normal')
     }
 
-    return statusResponse(request, () => runtime().snapshot('normal'), process.env.TOKEN_FILE)
+    return statusResponse(runtime().snapshot('normal'))
   },
 ]

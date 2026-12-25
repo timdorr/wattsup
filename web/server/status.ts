@@ -1,26 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-
 import type { Reading, Snapshot } from '../model.ts'
-
-export function authorized(header: string | null, tokenFile?: string) {
-  const bearer = /^Bearer ([a-zA-Z0-9_-]{32,128})$/i.exec(header ?? '')
-  if (!tokenFile || !bearer) return false
-
-  const digest = createHash('sha256').update(bearer[1]).digest()
-
-  // Reading this small file on demand lets operators revoke a single client immediately.
-  try {
-    return readFileSync(tokenFile, 'utf8')
-      .split('\n')
-      .some((line) => {
-        const match = /^\S+\s+([a-f0-9]{64})$/.exec(line.trim())
-        return match !== null && timingSafeEqual(digest, Buffer.from(match[1], 'hex'))
-      })
-  } catch {
-    return false
-  }
-}
 
 function magnitude(value: number | null) {
   return value === null ? null : Math.round(Math.abs(value))
@@ -68,19 +46,9 @@ export function status({ reading, now, staleMs, grid }: Snapshot) {
   }
 }
 
-export function statusResponse(
-  request: Request,
-  snapshot: () => Snapshot,
-  tokenFile?: string,
-): Response {
-  const headers = new Headers({ 'Cache-Control': 'no-store' })
-
-  if (!authorized(request.headers.get('Authorization'), tokenFile)) {
-    headers.set('WWW-Authenticate', 'Bearer')
-    return new Response(null, { status: 401, headers })
-  }
-
-  const data = status(snapshot())
+export function statusResponse(snapshot: Snapshot): Response {
+  const headers = { 'Cache-Control': 'no-store' }
+  const data = status(snapshot)
   if (!data) {
     return Response.json({ error: 'No measurement yet' }, { status: 503, headers })
   }

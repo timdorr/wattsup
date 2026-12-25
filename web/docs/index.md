@@ -1,6 +1,6 @@
 # WattsUp TV
 
-Open `/tv` in a private browser session on the monitoring network. A small screen gets a
+Open `/` on the standalone service or `/wattsup` on the shared nginx host. A small screen gets a
 two-column preview. On the TV, the four readings and three hours of history fit a 16:9 display.
 The header shows the site's measurement time. An amber warning indicates old data or a
 disconnected browser. Grid availability can be unknown even with a fresh power reading.
@@ -18,12 +18,12 @@ Open the printed Vite URL with one of the paths below. Each scene has a fixed cl
 measurements and a **Demo** label. It needs no database or credentials. The demo never starts
 the live sampler or a notifier. Missing configuration in live mode fails startup.
 
-| Scene        | Path                   | 720p                                    | 1080p                                   |
-| ------------ | ---------------------- | --------------------------------------- | --------------------------------------- |
-| Generation   | `/tv`                  | [Preview](screenshots/normal-1280.png)  | [Preview](screenshots/normal-1920.png)  |
-| Cloud cover  | `/tv?scenario=dip`     | [Preview](screenshots/dip-1280.png)     | [Preview](screenshots/dip-1920.png)     |
-| Grid outage  | `/tv?scenario=outage`  | [Preview](screenshots/outage-1280.png)  | [Preview](screenshots/outage-1920.png)  |
-| Missing data | `/tv?scenario=failure` | [Preview](screenshots/failure-1280.png) | [Preview](screenshots/failure-1920.png) |
+| Scene        | Path                 | 720p                                    | 1080p                                   |
+| ------------ | -------------------- | --------------------------------------- | --------------------------------------- |
+| Generation   | `/`                  | [Preview](screenshots/normal-1280.png)  | [Preview](screenshots/normal-1920.png)  |
+| Cloud cover  | `/?scenario=dip`     | [Preview](screenshots/dip-1280.png)     | [Preview](screenshots/dip-1920.png)     |
+| Grid outage  | `/?scenario=outage`  | [Preview](screenshots/outage-1280.png)  | [Preview](screenshots/outage-1920.png)  |
+| Missing data | `/?scenario=failure` | [Preview](screenshots/failure-1280.png) | [Preview](screenshots/failure-1920.png) |
 
 ## How it works
 
@@ -46,9 +46,9 @@ installed on the collector.
 4. The browser discards duplicates, recalculates age from elapsed wall time, and reconnects
    after a silent stream, page restore, visibility change or network recovery. A browser can
    lose its connection without changing server incident state.
-5. Waypoint request middleware serves the [authenticated status endpoint](api.md) from the
-   same in-memory snapshot. The TV and stream rely on private network access. Anyone with
-   access to those routes can see readings. Keep the entire service private.
+5. Waypoint request middleware serves the [read-only status endpoint](api.md) from the
+   same in-memory snapshot. Anyone who can reach the service can view the readings.
+   Under nginx, the dashboard, stream and API all share the `/wattsup` prefix.
 
 ## Development
 
@@ -77,4 +77,4 @@ pnpm test:browser
 ```
 
 To try the production build locally, run `WATTSUP_DEMO=1 pnpm start` and open
-`http://127.0.0.1:3210/tv`. Without that flag, `pnpm start` requires live configuration.
+`http://127.0.0.1:3210/`. Without that flag, `pnpm start` requires live configuration.

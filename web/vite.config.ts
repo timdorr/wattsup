@@ -5,6 +5,8 @@ import { defineConfig } from 'vite'
 import { startRuntime } from './runtime.server.ts'
 
 export default defineConfig({
+  // Keep all built assets inside the nginx location, including the fonts.
+  build: { assetsDir: 'wattsup/assets' },
   plugins: [
     {
       name: 'wattsup-sampler',

@@ -60,30 +60,54 @@ text. Keep `DELIVERY=dry-run` and leave `WATTSUP_DEMO` unset. Follow the
 
 From the release directory, activate the service. The script updates the `current` symlink,
 installs the unit and restarts only this application. systemd supplies `STATE_DIRECTORY` under
-`/var/lib/wattsup-web`. Keep that directory, the site profile and client credentials across
+`/var/lib/wattsup-web`. Keep that directory and the site profile across
 releases.
 
 ```sh
 sudo deploy/activate.sh
 systemctl is-active wattsup-web
 sudo journalctl -u wattsup-web -n 20
-curl --fail --silent --output /dev/null http://127.0.0.1:3210/tv
+curl --fail --silent --output /dev/null http://127.0.0.1:3210/
 ```
 
-Issue [client tokens](api.md) after activation. For first-time routing, use a separate **tailnet-only** HTTPS port. Never place the TV or
-events under a public proxy path. Restrict access with your tailnet policy. Anyone allowed to
-connect can view the TV and stream without a widget token.
+## Route through nginx
+
+When Tailscale Serve forwards HTTPS to an existing local nginx server, install the
+[location snippet](../deploy/nginx.conf) and include it in that server block.
+
+```sh
+sudo install -m 644 deploy/nginx.conf /etc/nginx/snippets/wattsup.conf
+```
+
+```nginx
+include /etc/nginx/snippets/wattsup.conf;
+```
+
+The snippet assumes Serve connects over loopback and nginx has the HTTP real IP module.
+It accepts tailnet source addresses and rejects public Funnel traffic. The app itself
+requires no credentials. Preserve the path when proxying so Waypoint sees the same URL as
+the browser. Buffering is disabled for live events.
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsS https://monitor.example/wattsup/api/v1/status
+```
+
+Open `https://monitor.example/wattsup`. Confirm that `/wattsup/events` streams updates
+and the measurement clock advances. Check recent readings against bounded database queries.
+If removing this location, remove its include, test the configuration and reload nginx.
+
+## Standalone routing
+
+For a dedicated tailnet port, the same build also serves the dashboard directly at `/`.
 
 ```sh
 sudo tailscale serve --bg --https=9443 http://127.0.0.1:3210
 sudo tailscale serve status
 ```
 
-Confirm that this port says `tailnet only`, other routes are unchanged and the Node listener
-is on loopback. Open the resulting private HTTPS URL with `/tv`. Check the measurement clock,
-streaming `/events` response, [API](api.md) and recent bounded readings in the database.
-Allow the chart and daily totals to load. Stop and investigate if the profile disagrees with
-the source. Never interrupt production telemetry to test an alert.
+Confirm that the new port is tailnet-only, other routes are unchanged and Node listens on
+loopback. The standalone stream is `/events` and the [API](api.md) is `/api/v1/status`.
 
 ## Upgrade and rollback
 
@@ -95,7 +119,7 @@ sudo /opt/wattsup-web/releases/PREVIOUS/deploy/activate.sh
 systemctl is-active wattsup-web
 ```
 
-If removing this first installation, disable only the port added above and the new service.
+If removing the service, remove the nginx include first. Disable the standalone port only if you added it.
 Preserve state for recovery.
 
 ```sh

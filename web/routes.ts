@@ -1,3 +1,7 @@
-import { defineRoutes, route } from '@reduxjs/waypoint'
+import { defineRoutes, index, route } from '@reduxjs/waypoint'
 
-export const routes = defineRoutes([route('tv', './routes/tv.tsx')])
+// Keep the public pathname intact so Waypoint can restore a cached tab.
+export const routes = defineRoutes([
+  index('./routes/tv.tsx'),
+  route('wattsup', './routes/tv.tsx'),
+])

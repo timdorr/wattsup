@@ -1,24 +1,17 @@
 # Read-only status
 
-A widget or integration can read `GET /api/v1/status` with a per-client bearer credential over
-private HTTPS. The endpoint never polls the database. No TV session is required. Credentials
-belong in a secret store, outside URLs, logs, dashboard code and version control.
+A widget or integration can read the latest snapshot with a plain GET. No credentials or
+TV session are required. The endpoint never polls the database. Anyone who can reach the
+service can read the measurements. All responses carry `Cache-Control: no-store`.
 
 ## Request
 
-Replace the hostname and supply the token at the hidden prompt. This Bash example pipes the
-header to curl to keep the value out of command history and process arguments. Leave shell
-tracing disabled and do not use verbose HTTP logging.
+Use the shared nginx location or the standalone service.
 
-```bash
-read -rs -p 'Client token: ' token
-printf 'Authorization: Bearer %s\n' "$token" |
-  curl --fail --silent --show-error --header @- https://monitor.example:9443/api/v1/status
-unset token
+```sh
+curl --fail --silent --show-error https://monitor.example/wattsup/api/v1/status
+curl --fail --silent --show-error https://monitor.example:9443/api/v1/status
 ```
-
-The header format is `Authorization: Bearer <client-token>`. Never send these credentials to
-`/tv` or `/events`. All status responses carry `Cache-Control: no-store`.
 
 ## Response
 
@@ -68,26 +61,8 @@ A stale reading during a previously confirmed outage retains both timestamps.
 }
 ```
 
-| HTTP | Meaning                                                           |
-| ---- | ----------------------------------------------------------------- |
-| 200  | Live, partial or stale snapshot                                   |
-| 401  | Credential missing, invalid or revoked, or token file unavailable |
-| 405  | Only GET is allowed                                               |
-| 503  | `{"error":"No measurement yet"}` until the first usable snapshot  |
-
-## Issue and revoke
-
-On the server, give each client its own identifier. Use these commands for a client named
-`widget`.
-
-```sh
-sudo /opt/wattsup-web/current/deploy/client.sh issue widget
-# Later, to remove access immediately
-sudo /opt/wattsup-web/current/deploy/client.sh revoke widget
-```
-
-Issuance generates 32 random bytes and writes a single root-only hex token to
-`/etc/wattsup-web/clients/widget`. Transfer it privately to the client and remove the
-onboarding copy after provisioning. The service only reads `TOKEN_FILE`, one client name,
-space and lowercase SHA-256 digest of the token text per line. Changes take effect on the
-next request. Revoke before reissuing. To leave the API locked, omit `TOKEN_FILE`.
+| HTTP | Meaning                                                          |
+| ---- | ---------------------------------------------------------------- |
+| 200  | Live, partial or stale snapshot                                  |
+| 405  | Only GET is allowed                                              |
+| 503  | `{"error":"No measurement yet"}` until the first usable snapshot |

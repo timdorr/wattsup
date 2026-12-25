@@ -35,7 +35,7 @@ for (const [scenario, expected] of Object.entries(cases)) {
       })
 
       await page.setViewportSize({ width, height: (width * 9) / 16 })
-      await page.goto('/tv?scenario=' + scenario)
+      await page.goto('/?scenario=' + scenario)
       await page.evaluate(() => document.fonts.ready)
       const dashboard = page.locator('main')
       for (const label of ['Demo', ...expected]) await expect(dashboard).toContainText(label)
@@ -63,7 +63,7 @@ test('phone preview and 4K', async ({ browser }) => {
     [3840, 2160],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390 })
-    await page.goto('/tv?scenario=outage')
+    await page.goto('/?scenario=outage')
     await page.evaluate(() => document.fonts.ready)
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(width + 1)
     await expect(page.getByText('Grid outage')).toBeVisible()
@@ -73,7 +73,7 @@ test('phone preview and 4K', async ({ browser }) => {
 })
 
 test('a new EventSource gets a complete three hours on every connection', async ({ page }) => {
-  await page.goto('/tv')
+  await page.goto('/')
   const lengths = await page.evaluate(async () => {
     function read() {
       return new Promise<number>((resolve, reject) => {
@@ -90,11 +90,38 @@ test('a new EventSource gets a complete three hours on every connection', async 
   expect(lengths).toEqual([540, 540])
 })
 
-test('status requires credentials and rejects mutations', async ({ request }) => {
-  const path = '/api/v1/status'
-  const response = await request.get(path)
-  expect(response.status()).toBe(401)
-  expect(response.headers()['cache-control']).toBe('no-store')
-  expect((await request.post(path)).status()).toBe(405)
-  expect((await request.delete('/events')).status()).toBe(405)
+for (const prefix of ['', '/wattsup']) {
+  test(`GET ${prefix}/api/v1/status accepts a plain request and rejects writes`, async ({
+    request,
+  }) => {
+    const path = prefix + '/api/v1/status'
+    const response = await request.get(path)
+    expect(response.status()).toBe(200)
+    expect(response.headers()['cache-control']).toBe('no-store')
+    expect(await response.json()).toMatchObject({ status: 'live', solar_w: 18400 })
+
+    expect((await request.post(path)).status()).toBe(405)
+    expect((await request.delete(prefix + '/events')).status()).toBe(405)
+  })
+}
+
+test('nginx mount owns its assets and serves the dashboard directly', async ({
+  page,
+  request,
+}) => {
+  const paths: string[] = []
+  page.on('request', (request) => paths.push(new URL(request.url()).pathname))
+
+  await page.goto('/wattsup')
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page.getByText('Generating')).toBeVisible()
+
+  expect(paths).toContain('/wattsup')
+  expect(paths.some((path) => path.endsWith('.css'))).toBe(true)
+  expect(
+    paths.every((path) => path === '/wattsup' || path.startsWith('/wattsup/assets/')),
+  ).toBe(true)
+
+  expect((await request.get('/tv')).status()).toBe(404)
+  expect((await request.get('/wattsup/tv')).status()).toBe(404)
 })

@@ -13,6 +13,7 @@ export function useTelemetry(initial: Snapshot) {
   useEffect(() => {
     if (initial.demo) return
 
+    const events = window.location.pathname.replace(/\/?$/, '/events')
     let stream: EventSource
     let lastEvent = Date.now()
     let latest: number | null = null
@@ -25,7 +26,7 @@ export function useTelemetry(initial: Snapshot) {
         stream.close()
       }
 
-      stream = new EventSource('/events')
+      stream = new EventSource(events)
       stream.onerror = () => setReconnecting(true)
       stream.onmessage = (message) => {
         const event: Update = JSON.parse(message.data)

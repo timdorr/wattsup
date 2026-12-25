@@ -7,7 +7,7 @@ export default defineConfig({
   use: { baseURL },
   webServer: {
     command: 'node start.server.ts',
-    env: { PORT: '4319', WATTSUP_DEMO: '1', TOKEN_FILE: '' },
+    env: { PORT: '4319', WATTSUP_DEMO: '1' },
     wait: { stdout: /listening on loopback/ },
   },
 })

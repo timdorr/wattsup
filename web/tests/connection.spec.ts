@@ -27,8 +27,10 @@ test('a silent stream expires locally and wake replaces history and live reading
 
   try {
     await page.clock.install({ time: current.now })
-    const connected = page.waitForResponse((response) => response.url().endsWith('/events'))
-    await page.goto(`http://127.0.0.1:${address.port}/tv`)
+    const connected = page.waitForResponse((response) =>
+      response.url().endsWith('/wattsup/events'),
+    )
+    await page.goto(`http://127.0.0.1:${address.port}/wattsup`)
     await connected
     await expect(page.getByText('Importing')).toBeVisible()
 
