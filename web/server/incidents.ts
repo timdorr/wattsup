@@ -1,0 +1,239 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { windowMs, type Grid, type Reading } from '../model.ts'
+import { createDelivery, type Outbox } from './delivery.ts'
+
+export const defaultWindows = {
+  lossMs: 3_000,
+  restoreMs: 10_000,
+  unavailableMs: 30_000,
+  recoverMs: 10_000,
+}
+
+interface Options {
+  site: string
+  timeZone: string
+  staleMs: number
+  stateDirectory: string
+  webhook?: string
+  windows?: Partial<typeof defaultWindows>
+}
+
+interface State {
+  started: number | null
+  lastGood: number | null
+  unavailableSince: number | null
+  outage: { start: number; lastDown: number; interrupted: boolean } | null
+  completed: Grid['outages']
+  outbox: Outbox
+}
+
+function load(path: string): State {
+  // Never silently reset open incidents or unsent notifications on a read error.
+  if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8'))
+
+  return {
+    started: null,
+    lastGood: null,
+    unavailableSince: null,
+    outage: null,
+    completed: [],
+    outbox: { pending: [], limitedUntil: 0 },
+  }
+}
+
+function duration(ms: number) {
+  if (ms < 60_000) return `${Math.round(ms / 1000)} seconds`
+  const minutes = Math.round(ms / 60_000)
+
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`
+}
+
+export function createMonitor(options: Options) {
+  const { site, staleMs, stateDirectory } = options
+  const windows = { ...defaultWindows, ...options.windows }
+  for (const value of Object.values(windows)) {
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid incident window')
+  }
+
+  const local = new Intl.DateTimeFormat('en-US', {
+    timeZone: options.timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 })
+  const path = join(stateDirectory, 'incidents.json')
+  const state = load(path)
+
+  function save() {
+    // Commit the incident and corresponding pending delivery together.
+    writeFileSync(path + '.tmp', JSON.stringify(state), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+
+  // Partial confirmations require continuous observation. Start them over on restart.
+  let recoveringFrom: number | null = null
+  let utility: Reading['utility'] = null
+  let utilitySince = 0
+  let backup = false
+
+  let awaitingSource = state.started !== null
+  let firstPoll: number | null = null
+  let hasFreshData = false
+
+  // After downtime a queued message may already be obsolete. Wait for evidence
+  // supporting it, or let the opposite transition supersede it.
+  function isCurrent(kind: 'data' | 'grid') {
+    if (kind === 'grid') return utility === (state.outage ? 'down' : 'up')
+    if (awaitingSource) return false
+    return state.unavailableSince === null ? hasFreshData : !hasFreshData
+  }
+
+  const delivery = createDelivery(state.outbox, save, options.webhook, isCurrent)
+
+  function openDataIncident(now: number) {
+    const since = state.lastGood ?? state.started ?? now
+    if (state.unavailableSince !== null || now - since < windows.unavailableMs) return false
+
+    state.unavailableSince = since
+    const context =
+      state.lastGood === null
+        ? 'No readings yet'
+        : 'Last reading at ' + local.format(state.lastGood)
+
+    delivery.enqueue('data', `${site} · Solar monitoring data unavailable · ${context}`)
+    return true
+  }
+
+  function recoverData(at: number) {
+    if (state.unavailableSince === null) return
+
+    recoveringFrom ??= at
+    if (at - recoveringFrom < windows.recoverMs) return
+
+    const elapsed = duration(recoveringFrom - state.unavailableSince)
+    delivery.enqueue(
+      'data',
+      `${site} · Solar monitoring restored at ${local.format(recoveringFrom)} · Data unavailable for ${elapsed}`,
+    )
+
+    state.unavailableSince = null
+    recoveringFrom = null
+  }
+
+  function checkGrid(reading: Reading) {
+    if (utility !== reading.utility) {
+      utility = reading.utility
+      utilitySince = reading.at
+    }
+
+    backup = reading.backup && utility === 'down'
+    const outage = state.outage
+    if (!utility) {
+      if (outage) outage.interrupted = true
+      return
+    }
+
+    const elapsed = reading.at - utilitySince
+    if (utility === 'down') {
+      if (outage) {
+        outage.lastDown = reading.at
+        return
+      }
+
+      if (elapsed < windows.lossMs) return
+
+      state.outage = { start: utilitySince, lastDown: reading.at, interrupted: false }
+      const battery = reading.soc === null ? '' : ' · Battery ' + Math.round(reading.soc) + '%'
+
+      delivery.enqueue(
+        'grid',
+        `${site} · Grid outage at ${local.format(utilitySince)}${battery}`,
+      )
+      return
+    }
+
+    if (!outage || elapsed < windows.restoreMs) return
+
+    state.completed.push({ start: outage.start, end: utilitySince })
+    state.completed = state.completed.slice(-256)
+    state.outage = null
+
+    const elapsedTime = duration(utilitySince - outage.start)
+    const detail = outage.interrupted
+      ? `${elapsedTime} between observations, coverage interrupted`
+      : `Outage lasted ${elapsedTime}`
+
+    delivery.enqueue(
+      'grid',
+      `${site} · Grid restored at ${local.format(utilitySince)} · ${detail}`,
+    )
+  }
+
+  function observe(reading: Reading | null, now: number) {
+    const firstTick = state.started === null
+    state.started ??= now
+    firstPoll ??= now
+
+    const previous = state.lastGood
+    const fresh = reading && reading.at <= now && now - reading.at <= staleMs
+    const next = fresh && (previous === null || reading.at > previous) ? reading : null
+
+    // Don't report a stale pre-restart reading while the initial query is still running.
+    const resumed = awaitingSource && (next !== null || now - firstPoll >= staleMs)
+    if (resumed) awaitingSource = false
+
+    // Missing polls can occur between collector flushes. A real gap breaks both
+    // confirmations. Old rows never advance either clock.
+    const gap = previous !== null && (next?.at ?? now) - previous > staleMs
+    const lostCoverage = gap && (hasFreshData || state.outage?.interrupted === false)
+    if (lostCoverage) {
+      recoveringFrom = null
+      utility = null
+      hasFreshData = false
+      if (state.outage) state.outage.interrupted = true
+    }
+
+    if (next) {
+      state.lastGood = next.at
+      hasFreshData = true
+      recoverData(next.at)
+      checkGrid(next)
+    } else {
+      const opened = !awaitingSource && openDataIncident(now)
+      if (!firstTick && !lostCoverage && !opened && !resumed) return
+    }
+
+    save()
+    delivery.flush()
+  }
+
+  function status(now: number): Grid {
+    const { outage, unavailableSince, lastGood } = state
+    const fresh = lastGood !== null && now - lastGood <= staleMs
+    let grid: Grid['state'] = 'unknown'
+    if (fresh && utility) {
+      if (outage) grid = 'down'
+      else if (utility === 'up') grid = 'up'
+    }
+
+    const outages = state.completed.filter(
+      (interval) => interval.end !== null && interval.end > now - windowMs,
+    )
+    if (outage) outages.push({ start: outage.start, end: null })
+
+    return {
+      state: grid,
+      since: outage?.start ?? null,
+      lastDown: outage?.lastDown ?? null,
+      backup: grid === 'down' && backup,
+      unavailableSince,
+      lastGood,
+      outages,
+    }
+  }
+
+  return { observe, status, close: delivery.close }
+}
