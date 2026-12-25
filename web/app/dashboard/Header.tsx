@@ -123,9 +123,9 @@ export function Header(props: HeaderProps) {
       )}
 
       <time
-        className={`w-294 shrink-0 border-l-[0.1rem] border-line
-          text-right font-number text-clock text-ink tabular-nums
-          narrow:w-auto narrow:pl-12 ${notice ? 'ml-auto border-ink/25' : ''}`}
+        className={`shrink-0 border-l-[0.1rem] border-line pl-32 narrow:pl-14
+          font-number text-clock text-ink tabular-nums
+          ${notice ? 'ml-auto border-ink/25' : ''}`}
       >
         {time.format(sampleTime)}
       </time>
