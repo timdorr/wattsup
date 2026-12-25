@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import type { Reading, Update } from '../model.ts'
-import { demo } from './demo.ts'
+import { fixture } from '../tests/fixtures.ts'
 import { createMonitor } from './incidents.ts'
 import { startSampler } from './sampler.ts'
 import { status } from './status.ts'
 
-const initial = demo()
+const initial = fixture()
 const reading = initial.reading!
 const poll = vi.fn<() => Promise<Reading[]>>()
 
@@ -21,7 +21,9 @@ function setup() {
   const monitor = createMonitor(settings)
   const source = {
     poll,
+    observation: () => null,
     summary: () => ({
+      dailyPower: [],
       historyLoading: false,
       history: initial.history.slice(-2),
       today: initial.today,

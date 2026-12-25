@@ -12,6 +12,7 @@ export function startSampler(
   timeZone: string,
   staleMs: number,
   thresholds = defaultThresholds,
+  chartGapMs = 15_000,
 ) {
   const stream = createEvents()
   let reading: Reading | null = null
@@ -45,7 +46,7 @@ export function startSampler(
       now,
       timeZone,
       staleMs,
-      demo: false,
+      chartGapMs,
       range,
       thresholds,
       reading: hold ? complete : reading,
@@ -106,6 +107,7 @@ export function startSampler(
 
   return {
     snapshot,
+    observation: source.observation,
     events: (signal: AbortSignal, range: RangeKey = defaultRange): Response =>
       stream.connect(signal, snapshot(range)),
     async close() {

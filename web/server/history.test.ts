@@ -156,3 +156,63 @@ test('recent and compacted hours agree on extrema, last valid values and gaps', 
   ).toBeNull()
   expect(restored.summary(end, '1h').history.at(-1)?.grid).toBe(1000)
 })
+
+test('daily means split signed flow before aggregation, retain zero and repair missing bins', () => {
+  const history = createHistory('UTC')
+  history.record([frame(0, 9000), frame(1000, -6000), frame(2000, 0), frame(610000)])
+  const { dailyPower } = history.summary(610000, '1h')
+  expect(dailyPower).toHaveLength(3)
+  expect(dailyPower[0]).toEqual({
+    at: 0,
+    home: 1800,
+    solar: 3600,
+    imported: 3000,
+    exported: 2000,
+  })
+  expect(dailyPower[1]).toMatchObject({ solar: null, imported: null, exported: null })
+  expect(history.summary(610000, '30d').dailyPower).toEqual(dailyPower)
+
+  history.record([frame(313000, -900)])
+  expect(history.summary(610000).dailyPower[1]).toMatchObject({ imported: 0, exported: 900 })
+})
+
+test.each([
+  ['2026-03-08T23:59:59-04:00', 23],
+  ['2026-11-01T23:59:59-05:00', 25],
+] as const)('daily points end at local midnight around %s', (stamp, hours) => {
+  const history = createHistory('America/New_York')
+  const end = Date.parse(stamp)
+  history.record([frame(end)])
+  expect(history.summary(end).dailyPower).toHaveLength(hours * 12)
+  history.record([frame(end + 1500, 0)])
+  const next = history.summary(end + 1500)
+  expect(next.dailyPower).toHaveLength(1)
+  expect(next.dailyPower[0].at).toBe(end + 1000)
+})
+
+test('an unfinished day is complete through the most recent observation', () => {
+  const history = createHistory('UTC')
+  history.record([frame(-2000), frame(1000), frame(9000)])
+  const result = history.summary(10500)
+  expect(result.today.incomplete).toBe(false)
+  expect(result.today.solar).toBeCloseTo(0.009)
+})
+
+test('inspection snaps to the nearest observed frame and never fills missing values', () => {
+  const history = createHistory('UTC')
+  history.record([frame(100), { ...frame(2150, 0), home: null }, frame(21000)])
+  expect(history.observation(1600, '1h')).toEqual({
+    at: 2150,
+    home: null,
+    solar: 3600,
+    battery: -2800,
+    grid: 0,
+    soc: 70,
+  })
+  expect(history.observation(550, '3h')?.at).toBe(100)
+  expect(history.observation(11000, '1h')).toBeNull()
+  expect(history.observation(21001, '1h')).toBeNull()
+  history.record([frame(7200000)])
+  expect(history.observation(100, '1h')).toBeNull()
+  expect(history.observation(100, '3h')?.at).toBe(100)
+})

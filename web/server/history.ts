@@ -1,4 +1,4 @@
-import type { Bucket, Reading, Today, Values } from '../model.ts'
+import type { Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
 import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { midnight } from '../time.ts'
 
@@ -87,6 +87,47 @@ export function integrate(rows: Reading[], start: number, end: number): Today {
   return energy
 }
 
+// The sparkline is a mean of measured power, independent of the integral.
+// Zero belongs in the mean. Unobserved periods stay blank.
+function dailyPoint(rows: Reading[], from: number, until: number): PowerPoint {
+  let solar = 0
+  let home = 0
+  let imported = 0
+  let exported = 0
+
+  let solarCount = 0
+  let homeCount = 0
+  let gridCount = 0
+
+  for (const row of rows) {
+    if (row.at < from || row.at >= until) continue
+
+    if (row.solar !== null) {
+      solar += row.solar
+      solarCount++
+    }
+
+    if (row.home !== null) {
+      home += row.home
+      homeCount++
+    }
+
+    if (row.grid !== null) {
+      imported += Math.max(0, row.grid)
+      exported += Math.max(0, -row.grid)
+      gridCount++
+    }
+  }
+
+  return {
+    at: from,
+    solar: solarCount ? Math.round(solar / solarCount) : null,
+    home: homeCount ? Math.round(home / homeCount) : null,
+    imported: gridCount ? Math.round(imported / gridCount) : null,
+    exported: gridCount ? Math.round(exported / gridCount) : null,
+  }
+}
+
 const fields = ['solar', 'home', 'battery', 'grid', 'soc'] as const
 const empty: Values = { solar: null, home: null, battery: null, grid: null, soc: null }
 
@@ -103,6 +144,12 @@ function include(bucket: Bucket, row: Reading | Bucket) {
 
     const low = 'min' in row ? (row.min[field] ?? value) : value
     const high = 'max' in row ? (row.max[field] ?? value) : value
+
+    const measured = 'min' in row ? row.measuredAt?.[field] : row.at
+    if (measured !== undefined) {
+      bucket.measuredAt ??= {}
+      bucket.measuredAt[field] = measured
+    }
 
     bucket[field] = value
     bucket.min[field] = Math.min(bucket.min[field] ?? Infinity, low)
@@ -133,7 +180,7 @@ export function archiveStart(now: number) {
 
 export function createHistory(timeZone: string) {
   const frames = new Map<number, Reading>()
-  const totals = new Map<number, Today>()
+  const totals = new Map<number, { energy: Today; power: PowerPoint }>()
   const closed = new Map<number, Bucket>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
@@ -180,17 +227,26 @@ export function createHistory(timeZone: string) {
     }
 
     const today = emptyTotals()
-    for (let time = floor(start, block); time <= now; time += block) {
-      let energy = totals.get(time)
-      if (!energy) {
-        const from = Math.max(start, time)
-        const to = Math.min(time + block, now)
+    const dailyPower: PowerPoint[] = []
+    const end = Math.min(now, latest)
+    today.incomplete = now - end > maxGap
 
-        const rows = range(from - maxGap, Math.min(to + maxGap, now))
-        energy = integrate(rows, from, to)
-        if (time + block + maxGap <= now) totals.set(time, energy)
+    for (let time = floor(start, block); time <= end; time += block) {
+      let entry = totals.get(time)
+      if (!entry) {
+        const from = Math.max(start, time)
+        const to = Math.min(time + block, end)
+        const rows = range(from - maxGap, Math.min(to + maxGap, end))
+
+        entry = {
+          energy: integrate(rows, from, to),
+          power: dailyPoint(rows, from, time + block),
+        }
+        if (time + block + maxGap <= end) totals.set(time, entry)
       }
 
+      const { power, energy } = entry
+      dailyPower.push(power)
       today.solar += energy.solar
       today.home += energy.home
       today.imported += energy.imported
@@ -198,7 +254,25 @@ export function createHistory(timeZone: string) {
       today.incomplete ||= energy.incomplete
     }
 
-    return today
+    return { today, dailyPower }
+  }
+
+  // Only the two short windows inspect individual normalized observations.
+  // Search a handful of in-memory seconds, regardless of pointer frequency.
+  function observation(at: number, key: '1h' | '3h') {
+    if (at < latest - rangeSpec(key).windowMs || at > latest) return null
+
+    const tolerance = 2500
+    let nearest: Reading | undefined
+    for (const row of range(at - tolerance, at + tolerance)) {
+      const distance = Math.abs(row.at - at)
+      if (distance > tolerance) continue
+      if (!nearest || distance < Math.abs(nearest.at - at)) nearest = row
+    }
+
+    if (!nearest) return null
+    const { solar, home, battery, grid, soc } = nearest
+    return { at: nearest.at, solar, home, battery, grid, soc }
   }
 
   function archive(buckets: Bucket[]) {
@@ -265,8 +339,8 @@ export function createHistory(timeZone: string) {
 
   function summary(now: number, key: RangeKey = defaultRange) {
     const end = Number.isFinite(latest) ? Math.min(now, latest) : now
-    return { history: chart(end, key), today: daily(now) }
+    return { history: chart(end, key), ...daily(now) }
   }
 
-  return { record, archive, expire, summary }
+  return { record, archive, expire, summary, observation }
 }

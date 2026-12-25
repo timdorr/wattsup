@@ -92,7 +92,7 @@ export function createSource(site: Site, databaseUrl: string, stateDirectory: st
     await Promise.all([live.close(), history.close()])
   }
 
-  return { poll: source.poll, summary: source.summary, close }
+  return { poll: source.poll, summary: source.summary, observation: source.observation, close }
 }
 
 type Load = (from: number, until: number) => Promise<Metric[]>
@@ -242,6 +242,7 @@ export function telemetry(
   return {
     poll,
     summary,
+    observation: history.observation,
     stop() {
       stopped = true
     },

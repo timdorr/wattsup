@@ -12,7 +12,7 @@ export const middleware: RequestMiddleware[] = [
     }
 
     const path = url.pathname.replace(/^\/wattsup\//, '/')
-    if (path !== '/api/v1/status' && path !== '/events') return
+    if (!['/api/v1/status', '/events', '/observation'].includes(path)) return
 
     if (request.method !== 'GET') {
       return new Response(null, {
@@ -21,16 +21,18 @@ export const middleware: RequestMiddleware[] = [
       })
     }
 
-    if (path === '/events') {
-      const ranges = url.searchParams.getAll('range')
-      const range = parseRange(ranges.length === 1 ? ranges[0] : null)
-      return runtime().events(
-        request.signal,
-        range,
-        url.searchParams.get('scenario') ?? 'normal',
-      )
+    if (path === '/api/v1/status') return statusResponse(runtime().snapshot())
+
+    const ranges = url.searchParams.getAll('range')
+    const range = ranges.length === 1 ? ranges[0] : null
+    if (path === '/events') return runtime().events(request.signal, parseRange(range))
+
+    const at = Number(url.searchParams.get('at'))
+    const headers = { 'Cache-Control': 'no-store' }
+    if (!Number.isSafeInteger(at) || at <= 0 || (range !== '1h' && range !== '3h')) {
+      return new Response(null, { status: 400, headers })
     }
 
-    return statusResponse(runtime().snapshot())
+    return Response.json(runtime().observation(at, range), { headers })
   },
 ]

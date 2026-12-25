@@ -11,9 +11,19 @@ import type { Site } from './site.ts'
 // The cache is disposable. It never replaces the live feed or daily integration.
 export function openArchive(directory: string, site: Site, database: string) {
   const path = join(directory, 'history')
+  // Version 2 records the time of the last valid value for each series.
+  const version = 2
   const profile = createHash('sha256')
     .update(
-      JSON.stringify([1, database, site.solar, site.home, site.battery, site.grid, site.soc]),
+      JSON.stringify([
+        version,
+        database,
+        site.solar,
+        site.home,
+        site.battery,
+        site.grid,
+        site.soc,
+      ]),
     )
     .digest('hex')
 

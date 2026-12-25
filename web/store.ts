@@ -18,7 +18,10 @@ export function mergeUpdate(previous: Snapshot | null, event: Update): Snapshot 
   }
 
   for (const bucket of snapshot.history) history.set(bucket.at, bucket)
-  return { ...snapshot, history: [...history.values()] }
+  const daily = new Map(previous.dailyPower.map((point) => [point.at, point]))
+  for (const point of snapshot.dailyPower) daily.set(point.at, point)
+
+  return { ...snapshot, history: [...history.values()], dailyPower: [...daily.values()] }
 }
 
 const telemetry = createSlice({

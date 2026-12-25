@@ -5,24 +5,55 @@ const encoder = new TextEncoder()
 
 type Client = ReadableStreamDefaultController<Uint8Array>
 
-function frame(snapshot: Snapshot, reset: boolean, history = snapshot.history) {
+function frame(
+  snapshot: Snapshot,
+  reset: boolean,
+  history = snapshot.history,
+  dailyPower = snapshot.dailyPower,
+) {
   const event: Update = {
     ...snapshot,
     first: snapshot.history[0]?.at ?? null,
     reset,
     history,
+    dailyPower,
   }
 
   return encoder.encode('data: ' + JSON.stringify(event) + '\n\n')
 }
 
 function signatures(snapshot: Snapshot) {
-  return new Map(snapshot.history.map((bucket) => [bucket.at, JSON.stringify(bucket)]))
+  return {
+    chart: new Map(snapshot.history.map((bucket) => [bucket.at, JSON.stringify(bucket)])),
+    daily: new Map(snapshot.dailyPower.map((point) => [point.at, JSON.stringify(point)])),
+  }
+}
+
+function changes(
+  snapshot: Snapshot,
+  before: ReturnType<typeof signatures> | undefined,
+  next: ReturnType<typeof signatures>,
+) {
+  // Backfill can move the visible window backwards on startup. Midnight
+  // replaces yesterday's entire set of daily points.
+  const first = before?.chart.keys().next().value
+  const newDay = before?.daily.keys().next().value !== snapshot.dailyPower[0]?.at
+  if (!before || first === undefined || snapshot.history[0]?.at < first || newDay) {
+    return frame(snapshot, true)
+  }
+
+  const history = snapshot.history.filter(
+    (bucket) => before.chart.get(bucket.at) !== next.chart.get(bucket.at),
+  )
+  const daily = snapshot.dailyPower.filter(
+    (point) => before.daily.get(point.at) !== next.daily.get(point.at),
+  )
+  return frame(snapshot, false, history, daily)
 }
 
 export function createEvents() {
   const clients = new Map<Client, RangeKey>()
-  const previous = new Map<RangeKey, Map<number, string>>()
+  const previous = new Map<RangeKey, ReturnType<typeof signatures>>()
 
   function publish(snapshotFor: (range: RangeKey) => Snapshot) {
     // Each subscribed range needs at most one diff and one encoded message,
@@ -43,15 +74,7 @@ export function createEvents() {
         const next = signatures(snapshot)
         previous.set(range, next)
 
-        // At startup a stalled feed may only reveal its last timestamp
-        // during backfill. Replace the window when its end moves backwards.
-        const first = before?.keys().next().value
-        const reset = first === undefined || snapshot.history[0]?.at < first
-        const changes = reset
-          ? snapshot.history
-          : snapshot.history.filter((bucket) => before?.get(bucket.at) !== next.get(bucket.at))
-
-        message = frame(snapshot, reset, changes)
+        message = changes(snapshot, before, next)
         messages.set(range, message)
       }
 
