@@ -22,7 +22,7 @@ func (m *Monitor) readAndStore() error {
 
 		value := int16(binary.BigEndian.Uint16(result))
 
-		log.WithField("device", m.deviceName).WithField("register", reg.Name).Infof("Read value: %d", value)
+		log.WithField("device", m.deviceName).WithField("register", reg.Name).Debugf("Read value: %d", value)
 
 		metrics = append(metrics, sql.CreateMetricsParams{
 			Time:            pgtype.Timestamptz{Time: time.Now(), Valid: true},

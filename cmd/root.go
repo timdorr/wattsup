@@ -101,6 +101,10 @@ func init() {
 }
 
 func initConfig() {
-	log.SetLevel(log.DebugLevel)
+	if viper.GetBool("verbose") {
+		log.SetLevel(log.DebugLevel)
+	} else {
+		log.SetLevel(log.InfoLevel)
+	}
 	log.SetHandler(text.New(os.Stdout))
 }
