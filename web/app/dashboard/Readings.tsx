@@ -10,6 +10,8 @@ const colors = {
   Grid: 'text-grid',
 }
 
+const wholeWatts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
 type Channel = keyof typeof colors
 
 function direction(name: Channel, watts: number) {
@@ -89,7 +91,22 @@ function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TilePro
     return <span className="text-muted narrow:text-meta">{lastValue(name, watts)}</span>
   if (watts === null) return 'No reading'
 
-  return direction(name, watts)
+  return (
+    <span
+      className="flex items-baseline gap-14 whitespace-nowrap
+        narrow:gap-8 narrow:text-caption max-[350px]:flex-col"
+    >
+      <span>{direction(name, watts)}</span>
+
+      <span aria-hidden="true" className="text-muted max-[350px]:hidden">
+        ·
+      </span>
+
+      <span className="font-number text-meta text-muted narrow:text-caption">
+        {wholeWatts.format(Math.abs(watts))} W
+      </span>
+    </span>
+  )
 }
 
 function Tile(props: TileProps) {
