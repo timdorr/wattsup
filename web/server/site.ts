@@ -88,8 +88,15 @@ const thresholds = v.pipe(
   ),
 )
 
+const weather = v.strictObject({
+  latitude: v.pipe(v.number(), v.minValue(-90), v.maxValue(90)),
+  longitude: v.pipe(v.number(), v.minValue(-180), v.maxValue(180)),
+  zoom: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(11)), 9),
+})
+
 const profile = v.strictObject({
   timeZone: v.string(),
+  weather: v.optional(weather),
   thresholds: v.optional(thresholds),
   chartGapMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(60_000))),
   // Only enable this for a meter known to measure exchange with the utility.
@@ -126,6 +133,26 @@ const profile = v.strictObject({
 })
 
 export type Site = v.InferOutput<typeof profile>
+
+export function weatherUrl(center: Site['weather']) {
+  if (!center) return undefined
+
+  // Only these public map parameters leave the server. The origin and overlay are fixed.
+  const params = new URLSearchParams({
+    type: 'map',
+    location: 'coordinates',
+    metricRain: 'default',
+    metricTemp: 'default',
+    metricWind: 'default',
+    zoom: String(center.zoom),
+    overlay: 'satellite',
+    level: 'surface',
+    lat: String(center.latitude),
+    lon: String(center.longitude),
+  })
+
+  return `https://embed.windy.com/embed.html?${params}`
+}
 
 export function parseSite(value: unknown): Site {
   const site = v.parse(profile, value)

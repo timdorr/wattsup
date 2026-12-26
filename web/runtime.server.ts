@@ -1,11 +1,13 @@
 import { createMonitor, defaultWindows } from './server/incidents.ts'
 import { createSource } from './server/postgres.ts'
 import { startSampler } from './server/sampler.ts'
-import { readSite } from './server/site.ts'
+import { readSite, weatherUrl } from './server/site.ts'
+
+type Runtime = ReturnType<typeof startSampler> & { weatherUrl?: string }
 
 // The Node entry and Waypoint's bundled server modules share this one
 // process-owned sampler. Request handlers never create or restart it.
-const host = globalThis as typeof globalThis & { wattsup?: ReturnType<typeof startSampler> }
+const host = globalThis as typeof globalThis & { wattsup?: Runtime }
 
 function required(name: string) {
   const value = process.env[name]
@@ -37,7 +39,11 @@ export function startRuntime() {
   })
 
   const source = createSource(site, database, stateDirectory)
-  host.wattsup = startSampler(source, monitor, site, staleMs)
+  host.wattsup = {
+    ...startSampler(source, monitor, site, staleMs),
+    weatherUrl: weatherUrl(site.weather),
+  }
+
   return host.wattsup
 }
 
