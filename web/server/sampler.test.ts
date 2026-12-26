@@ -29,8 +29,8 @@ function setup(loading = false, chartLoading = loading) {
       dailyPower: [],
       batteryEnergy:
         range === '1h'
-          ? { wattHours: 6000, coveredMs: 3600000 }
-          : { wattHours: 36_000, coveredMs: 21_600_000 },
+          ? { weightedPowerW: 6000, wattHours: 6000, coveredMs: 3600000 }
+          : { weightedPowerW: 6000, wattHours: 36_000, coveredMs: 21_600_000 },
       historyLoading: chartLoading,
       predictionLoading: loading,
       history: initial.history.slice(-2),

@@ -143,7 +143,7 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
         >
           <div className="flex justify-between">
             <dt>
-              {charging ? 'Average charge' : 'Average discharge'} ({range})
+              {charging ? 'Weighted charge' : 'Weighted discharge'} ({range})
             </dt>
             <dd className="font-bold text-ink">{power} kW</dd>
           </div>

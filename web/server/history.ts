@@ -192,7 +192,7 @@ export function createHistory(timeZone: string) {
   const frames = new Map<number, Reading>()
   const totals = new Map<number, { energy: Today; power: PowerPoint }>()
   const closed = new Map<number, Bucket>()
-  const batteryBlocks = new Map<number, BatteryBlock>()
+  const batteryBlocks = new Map<number, Map<number, BatteryBlock>>()
   const projections = new Map<RangeKey, { end: number; energy: BatteryEnergy }>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
@@ -295,14 +295,19 @@ export function createHistory(timeZone: string) {
     for (const bucket of buckets) closed.set(bucket.at, bucket)
   }
 
-  function completedBatteryBlock(at: number) {
-    const cached = batteryBlocks.get(at)
-    if (cached) return cached
+  // The same five minutes have different weights in a one-hour and a
+  // three-hour projection. Cache by block start, then by averaging window.
+  function completedBatteryBlock(at: number, windowMs: number) {
     if (at + block <= earliest) return
 
-    const result = emptyBatteryBlock()
+    const byWindow = batteryBlocks.get(at) ?? new Map<number, BatteryBlock>()
+    const cached = byWindow.get(windowMs)
+    if (cached) return cached
+
+    const result = emptyBatteryBlock(at + block, windowMs)
     for (const row of range(at, at + block - 1)) addBatterySample(result, row)
-    batteryBlocks.set(at, result)
+    byWindow.set(windowMs, result)
+    batteryBlocks.set(at, byWindow)
     return result
   }
 
@@ -313,9 +318,10 @@ export function createHistory(timeZone: string) {
 
     // The first block is usually partial. Include the preceding observation
     // so a trapezoid crossing the window boundary can be clipped exactly.
-    const start = end - rangeSpec(window).windowMs
+    const { windowMs } = rangeSpec(window)
+    const start = end - windowMs
     const first = floor(start, block)
-    const total = emptyBatteryBlock()
+    const total = emptyBatteryBlock(end, windowMs)
     for (const row of range(first - maxGap, first + block - 1)) {
       addBatterySample(total, row, start)
     }
@@ -324,14 +330,15 @@ export function createHistory(timeZone: string) {
     // endpoints handles both bucket crossings and gaps between hours.
     const last = floor(end, block)
     for (let at = first + block; at < last; at += block) {
-      const part = completedBatteryBlock(at)
+      const part = completedBatteryBlock(at, windowMs)
       if (part) combineBattery(total, part, start)
     }
 
     // Include the observation at the rolling end, never extrapolate past it.
     for (const row of range(last, end)) addBatterySample(total, row, start)
 
-    const energy = { wattHours: total.wattHours, coveredMs: total.coveredMs }
+    const { wattHours, coveredMs, weightedPowerW } = total
+    const energy = { wattHours, coveredMs, weightedPowerW }
     projections.set(window, { end, energy })
     return energy
   }

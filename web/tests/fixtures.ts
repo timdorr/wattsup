@@ -157,7 +157,7 @@ function atLimit(name: string, t: number, elapsed: number) {
   const values = historyPoint(t)
   if (name === 'holding') {
     values.soc = 78 - Math.sin(elapsed / 5) * 0.6
-    values.battery = Math.round(1900 * Math.sin((Math.PI * elapsed) / 10))
+    values.battery = Math.round(180 * Math.sin((Math.PI * elapsed) / 10))
   } else {
     const amount = Math.max(0, elapsed - 12)
     const full = name === 'full'
@@ -171,14 +171,14 @@ function atLimit(name: string, t: number, elapsed: number) {
   return values
 }
 
-// Two hours supplying 14 kW, then one hour absorbing 10 kW. Only the
-// selected window changes when a browser switches between the two.
+// A ten-minute switch from supplying 12 kW to absorbing 10 kW.
+// The short projection follows it sooner than the three-hour projection.
 function mixedFlow(elapsed: number) {
-  const battery = elapsed <= 60 ? -10000 : 14000
+  const battery = elapsed <= 10 ? -10000 : 12000
   const solar = Math.round(18400 - 60 * elapsed + 750 * Math.sin(elapsed / 7))
-  const grid = elapsed <= 60 ? -2200 : 1200
-  const discharged = (14 * Math.max(0, elapsed - 60)) / 60
-  const charged = (10 * Math.min(60, elapsed)) / 60
+  const grid = elapsed <= 10 ? -2200 : 1200
+  const discharged = (12 * Math.max(0, elapsed - 10)) / 60
+  const charged = (10 * Math.min(10, elapsed)) / 60
   const soc = 78 + (discharged - charged) / 1.536
 
   return { solar, home: solar + battery + grid, battery, grid, soc }
@@ -262,8 +262,8 @@ function fixturePrediction(scene: string, range: RangeKey, soc: number, end: num
     deadbandW: 100,
   }
   const { windowMs } = rangeSpec(predictionRange(range))
-  const energy = emptyBatteryBlock()
-  const step = scene === 'mixed' ? 1000 : 15000
+  const energy = emptyBatteryBlock(end, windowMs)
+  const step = 1000
 
   for (let at = end - windowMs; at <= end; at += step) {
     const values = scenePoint(scene, (at - nineAM) / minute)

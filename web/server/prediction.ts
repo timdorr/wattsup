@@ -7,7 +7,7 @@ const minimumCoverage = 0.9
 export function predictBattery(
   battery: Site['battery'],
   soc: number | null,
-  { wattHours, coveredMs }: BatteryEnergy,
+  { weightedPowerW: averageW, coveredMs }: Pick<BatteryEnergy, 'weightedPowerW' | 'coveredMs'>,
   windowMs: number,
 ): BatteryPrediction {
   const { capacityKwh, minimumSoc, maximumSoc, deadbandW } = battery
@@ -22,9 +22,6 @@ export function predictBattery(
     return { state: 'unavailable' }
   }
 
-  // Missing time contributes neither energy nor duration. Real idle time
-  // remains in the denominator and opposing flows cancel in wattHours.
-  const averageW = wattHours / (coveredMs / 3_600_000)
   if (!Number.isFinite(averageW)) return { state: 'unavailable' }
 
   if (soc >= maximumSoc && averageW <= deadbandW) return { state: 'full' }

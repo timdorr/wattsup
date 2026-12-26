@@ -8,7 +8,7 @@ const site = readSite('site.example.json')
 const { battery } = site
 
 function atPower(soc: number | null, watts: number) {
-  return predictBattery(battery, soc, { wattHours: watts, coveredMs: hour }, hour)
+  return predictBattery(battery, soc, { weightedPowerW: watts, coveredMs: hour }, hour)
 }
 
 describe('full capacity and SOC limits', () => {
@@ -33,7 +33,7 @@ describe('full capacity and SOC limits', () => {
       maximumSoc: 100,
       deadbandW: 100,
     })
-    const energy = { wattHours: -5000, coveredMs: hour }
+    const energy = { weightedPowerW: -5000, coveredMs: hour }
     expect(predictBattery(legacy.battery, 65, energy, hour)).toEqual({ state: 'unavailable' })
   })
 
@@ -41,7 +41,7 @@ describe('full capacity and SOC limits', () => {
     const settings = { ...meter, capacityKwh: 20, minimumSoc: 0, deadbandW: 0 }
     const custom = parseSite({ ...site, battery: settings }).battery
 
-    const energy = { wattHours: 50, coveredMs: hour }
+    const energy = { weightedPowerW: 50, coveredMs: hour }
     expect(predictBattery(custom, 25, energy, hour)).toMatchObject({
       state: 'discharging',
       targetSoc: 0,
@@ -83,9 +83,8 @@ describe('battery prediction', () => {
     },
   )
 
-  test('uses the net signed energy and preserves fractional aggregate SOC', () => {
-    // Two hours at -10 kW followed by one hour at +5 kW.
-    const energy = { wattHours: -15_000, coveredMs: 3 * hour }
+  test('uses the signed weighted power and preserves fractional aggregate SOC', () => {
+    const energy = { weightedPowerW: -5000, coveredMs: 3 * hour }
     const custom = { ...battery, capacityKwh: 40, maximumSoc: 90 }
 
     expect(predictBattery(custom, 62.5, energy, 3 * hour)).toEqual({
@@ -97,8 +96,8 @@ describe('battery prediction', () => {
     })
   })
 
-  test('requires 90% coverage and divides by the actual covered duration', () => {
-    const energy = { wattHours: 4500, coveredMs: 0.9 * hour }
+  test('requires 90% actual coverage independent of weighting', () => {
+    const energy = { weightedPowerW: 5000, coveredMs: 0.9 * hour }
     const short = { ...energy, coveredMs: energy.coveredMs - 1 }
 
     expect(predictBattery(battery, 50, energy, hour)).toMatchObject({ averagePowerKw: 5 })
@@ -128,9 +127,9 @@ describe('battery prediction', () => {
 
   test('uses the configured reserve, maximum and deadband', () => {
     const custom = { ...battery, minimumSoc: 30, maximumSoc: 80, deadbandW: 500 }
-    const charging = { wattHours: -1000, coveredMs: hour }
-    const idle = { wattHours: 450, coveredMs: hour }
-    const discharging = { wattHours: 1000, coveredMs: hour }
+    const charging = { weightedPowerW: -1000, coveredMs: hour }
+    const idle = { weightedPowerW: 450, coveredMs: hour }
+    const discharging = { weightedPowerW: 1000, coveredMs: hour }
 
     expect(predictBattery(custom, 82, charging, hour).state).toBe('full')
     expect(predictBattery(custom, 45, idle, hour).state).toBe('holding')

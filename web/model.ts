@@ -51,6 +51,7 @@ export interface Today {
 }
 
 export interface BatteryEnergy {
+  weightedPowerW: number
   wattHours: number
   coveredMs: number
 }
