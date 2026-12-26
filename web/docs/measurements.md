@@ -127,7 +127,8 @@ the following battery section.
     "capacityKwh": 40,
     "minimumSoc": 10,
     "maximumSoc": 90,
-    "deadbandW": 100
+    "deadbandW": 100,
+    "gridCharging": { "startHour": 23, "endHour": 7 }
   }
 }
 ```
@@ -151,13 +152,18 @@ number as `capacityKwh` would subtract the reserve twice.
 
 ### How the estimate works
 
-The selected rolling window ends at the latest observation. The server uses elapsed time
+The forecast uses the selected range up to a maximum of six hours. A 1h or 3h chart
+uses its own range. Every selection from 6h through 30d uses the latest six hours of
+battery power. All charts retain their full range.
+
+The averaging window ends at the latest observation. The server uses elapsed time
 between aligned battery power measurements to integrate signed watt-hours by the trapezoidal
 rule. Positive watts discharge the battery and negative watts charge it. A measured zero
 contributes time. A gap longer than 15 seconds contributes neither energy nor time. The
 signed energy divided by covered hours gives average watts. The estimator requires at least
-90% of the selected window and a fresh aggregate SOC. It stays hidden during history
-loading, repair or stale telemetry.
+90% of the averaging window and a fresh aggregate SOC. The estimate stays hidden while
+those readings are loading or being repaired. Loading earlier chart history does not
+delay a ready estimate.
 
 For charging, the energy to the target is `capacityKwh × (maximumSoc − currentSoc) / 100`.
 For discharge, the energy above reserve is `capacityKwh × (currentSoc − minimumSoc) / 100`.
@@ -171,21 +177,35 @@ charge and discharge cycles can dominate a long-window average. A long-range pro
 can point in the opposite direction from current power or the observed change in SOC.
 The calculation uses no efficiency correction and never fits a rate to rounded SOC values.
 
+### Grid charging window
+
+The optional `battery.gridCharging` setting describes the hours when grid charging is
+permitted. Use two different whole hours from 0 through 23 in the site's time zone.
+The example above starts at 11 PM and ends at 7 AM the next day. Omit the setting to hide
+the comparison. This setting never schedules charging or changes inverter behavior.
+
+The server compares the predicted time of reaching reserve with the next local start,
+accounting for clock changes. It adds the unrounded remaining duration to the SOC
+measurement time. A positive difference is time to spare. A negative difference is a
+shortfall. Reaching reserve exactly at the start counts as making the cutoff.
+
+For the example schedule, this comparison runs from 7 AM until 11 PM. Both the current
+battery reading and the average must indicate discharge. Charging from any source, idle
+flow, stale data and an active charging window hide the comparison. The estimate says
+nothing about whether utility power will be available or charging will actually start.
+
 ### Reusing history
 
-The disposable archive uses version 3. Each five-minute block stores its signed energy,
-covered milliseconds and first and last valid battery observations. Joining adjacent
-blocks adds the interval between those endpoints once, subject to the same gap limit.
-Backfill invalidates affected blocks. The server clips the first partial interval to the
-window and stops at the last measurement. Chart resolution and curve interpolation
-play no part in the integral.
+The three averaging windows fit entirely in recent memory. Five-minute blocks retain
+signed energy, covered milliseconds and their first and last valid battery observations.
+Joining adjacent blocks adds the interval between endpoints once, subject to the same
+gap limit. The server clips partial blocks from the original readings at both ends.
+Viewers share the results for the same averaging window. Backfill invalidates affected
+blocks. There are no extra database requests for the start of a multi-day window.
 
-The sampler reuses recent readings for both ends of short windows. For 2, 7, 14 and
-30 days, the shared history reader fetches the current and next five-minute blocks at
-the start of each window, plus a preceding observation margin. It refreshes these bounded
-pages as the start advances into a new block. Additional viewers and range changes do not
-trigger database scans. Upgrading rebuilds older cache versions automatically. Changing
-the capacity, limits or deadband does not invalidate the archive.
+Version 4 of the disposable archive stores charts only. The service can still read chart
+data from version 3 files and ignores their old energy summaries. Changes to capacity,
+SOC limits, deadband or charging hours leave the chart cache intact.
 
 ## Daily energy
 

@@ -50,7 +50,8 @@ Prepare the private profile from [site.example.json](../site.example.json) using
 [measurement guide](measurements.md). Set the IANA time zone, device IDs, input selection,
 calibration and meter groups for the actual installation. The example uses UTC.
 Set [battery capacity and SOC limits](measurements.md#battery-time-estimates) for your
-own system or omit `battery.capacityKwh` to disable estimates. Remove `exchange` unless
+own system or omit `battery.capacityKwh` to disable estimates. Set or remove the optional
+`battery.gridCharging` schedule to match your tariff. Remove `exchange` unless
 you have verified the utility meter.
 
 Edit `/etc/wattsup-web/environment` with `sudoedit`. The value `DATABASE_URL=local` uses

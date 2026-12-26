@@ -27,10 +27,15 @@ grid exchange.
 
 When [battery capacity is configured](measurements.md#battery-time-estimates), the line
 under **Battery level** estimates the time to the charge limit or reserve. Hover, focus
-or tap it to see average power, remaining energy and time. The arrow follows the net
-power over your selected range. The large power reading always shows current flow.
-Changing the chart range recalculates the estimate for your browser. Inspecting a past
-point keeps the estimate anchored to the current percentage.
+or tap it to see average power, remaining energy and time. The arrow follows net power
+over the last hour, three hours or six hours. Longer charts still show the full selected
+history and use a **6h average** for the estimate. Inspecting a past point leaves the
+estimate anchored to the current battery percentage.
+
+If a [grid charging window](measurements.md#grid-charging-window) is configured, a green
+check shows how long the battery should last past the start of that window. A coral
+warning shows how early it could reach reserve. This comparison appears only while
+discharging, outside the charging window, with a usable discharge estimate.
 
 ## Inspect a chart
 
@@ -51,17 +56,19 @@ are for display only.
 
 These captures use synthetic test fixtures. The deployed application only reads PostgreSQL.
 
-| View              | Desktop or TV                                     | Phone                                             |
-| ----------------- | ------------------------------------------------- | ------------------------------------------------- |
-| Last hour         | [Generation](screenshots/normal-1920.png)         | [Daily sparklines](screenshots/normal-390-1h.png) |
-| Average discharge | [Three-hour estimate](screenshots/mixed-1280.png) | [Mixed flow](screenshots/battery-mixed-390.png)   |
-| Holding steady    | [TV](screenshots/holding-1280.png)                | [Phone](screenshots/battery-holding-390.png)      |
-| Fully charged     | [TV](screenshots/full-1280.png)                   | [Phone](screenshots/battery-full-390.png)         |
-| At reserve        | [TV](screenshots/reserve-1280.png)                | [Phone](screenshots/battery-reserve-390.png)      |
-| Chart inspection  | [Pointer](screenshots/inspection-1440.png)        | [Touch](screenshots/inspection-390.png)           |
-| Grid outage       | [Last hour](screenshots/outage-1920.png)          | [Last 24 hours](screenshots/outage-430-24h.png)   |
-| Data unavailable  | [Last hour](screenshots/failure-1920.png)         | [Last 30 days](screenshots/failure-360-30d.png)   |
-| Solar dip         | [Last 12 hours](screenshots/dip-1024-12h.png)     | [Landscape](screenshots/dip-844-2d.png)           |
+| View                | Desktop or TV                                     | Phone                                             |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------- |
+| Last hour           | [Generation](screenshots/normal-1920.png)         | [Daily sparklines](screenshots/normal-390-1h.png) |
+| Average discharge   | [Three-hour estimate](screenshots/mixed-1280.png) | [Mixed flow](screenshots/battery-mixed-390.png)   |
+| Past the cutoff     | [TV](screenshots/evening-1280.png)                | [Phone](screenshots/evening-390.png)              |
+| Short of the cutoff | [TV](screenshots/shortfall-1280.png)              | [Phone](screenshots/shortfall-390.png)            |
+| Holding steady      | [TV](screenshots/holding-1280.png)                | [Phone](screenshots/battery-holding-390.png)      |
+| Fully charged       | [TV](screenshots/full-1280.png)                   | [Phone](screenshots/battery-full-390.png)         |
+| At reserve          | [TV](screenshots/reserve-1280.png)                | [Phone](screenshots/battery-reserve-390.png)      |
+| Chart inspection    | [Pointer](screenshots/inspection-1440.png)        | [Touch](screenshots/inspection-390.png)           |
+| Grid outage         | [Last hour](screenshots/outage-1920.png)          | [Last 24 hours](screenshots/outage-430-24h.png)   |
+| Data unavailable    | [Last hour](screenshots/failure-1920.png)         | [Last 30 days](screenshots/failure-360-30d.png)   |
+| Solar dip           | [Last 12 hours](screenshots/dip-1024-12h.png)     | [Landscape](screenshots/dip-844-2d.png)           |
 
 See the [estimate details](screenshots/estimate-details-1280.png). Compare [heavy charging](screenshots/charge-1920.png) with
 [heavy discharge](screenshots/discharge-1920.png).
