@@ -199,6 +199,20 @@ test('a new EventSource gets a complete hour on every connection', async ({ page
 })
 
 for (const prefix of ['', '/wattsup']) {
+  test(`the favicon loads at ${prefix || '/'}`, async ({ page }) => {
+    await page.goto(prefix || '/')
+    const icon = page.locator('head link[rel="icon"]')
+    await expect(icon).toHaveAttribute('href', /^\/wattsup\/assets\/favicon-.*\.ico$/)
+
+    const size = await icon.evaluate(async (link: HTMLLinkElement) => {
+      const image = new Image()
+      image.src = link.href
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    })
+    expect(size).toEqual([64, 64])
+  })
+
   test(`GET ${prefix}/api/v1/status accepts a plain request and rejects writes`, async ({
     request,
   }) => {

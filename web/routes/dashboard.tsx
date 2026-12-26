@@ -1,6 +1,7 @@
 import { response, useNavigate, useNavigation } from '@reduxjs/waypoint'
 
 import { Dashboard } from '../app/dashboard/Dashboard'
+import favicon from '../app/favicon.ico'
 import { useTelemetry } from '../app/useTelemetry'
 import { defaultRange, parseRange, type RangeKey } from '../ranges'
 import { runtime } from '../runtime.server'
@@ -37,6 +38,7 @@ export default function DashboardRoute({ data }: Route.Props) {
     <>
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>WattsUp</title>
+      <link rel="icon" href={favicon} sizes="16x16 32x32 48x48 64x64" />
 
       <Dashboard
         {...telemetry}
