@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { powerHoldMs, type Grid, type Reading } from '../model.ts'
+import type { Grid, Reading } from '../model.ts'
 import { rangeSpec } from '../ranges.ts'
 
 import { createDelivery, type Outbox } from './delivery.ts'
 import { skewMs } from './measurements.ts'
 import type { Site } from './site.ts'
+
+const meterPauseMs = 5000
 
 export const defaultWindows = {
   lossMs: 3_000,
@@ -102,7 +104,7 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
     // Pause a pending run through brief missing sweeps. Only consecutive
     // real meter observations contribute time or renew an inference.
     const sign = meaningful ? Math.sign(reading.grid) : 0
-    if (!sign || sign !== direction || elapsed > powerHoldMs) {
+    if (!sign || sign !== direction || elapsed > meterPauseMs) {
       sustainedMs = 0
     } else if (!paused && elapsed <= skewMs) {
       sustainedMs += elapsed

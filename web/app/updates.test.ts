@@ -61,3 +61,23 @@ test('a reset at the same timestamp switches ranges before the next incremental 
   const tick = { ...update(next), reset: false, history: [], now: next.now + 1000 }
   expect(mergeUpdate(reset, tick)?.now).toBe(tick.now)
 })
+
+test('a reconnect retains newer display samples until the server catches up', () => {
+  const current = fixture()
+  const previous = current.recentPower
+  const event = update(current)
+  event.now += 60_000
+  event.reading = null
+  event.recentPower = {
+    solar: { at: current.now - 1000, watts: 0 },
+    grid: { at: event.now, watts: 0 },
+  }
+
+  const reset = mergeUpdate(current, event)!
+  expect(reset.recentPower).toEqual({ ...previous, grid: event.recentPower.grid })
+  expect(reset.reading).toBeNull()
+  expect(event.recentPower.home).toBeUndefined()
+
+  const tick = { ...event, reset: false, now: event.now + 1000, recentPower: {} }
+  expect(mergeUpdate(reset, tick)?.recentPower).toEqual(reset.recentPower)
+})

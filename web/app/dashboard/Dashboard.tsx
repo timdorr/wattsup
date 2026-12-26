@@ -1,10 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import type { Snapshot } from '../../model'
 import type { RangeKey } from '../../ranges'
 
 import { History } from './History'
 import { Inspection } from './Inspection'
+import { powerStatus } from './powerStatus'
 import { Readings } from './Readings'
 import { buildTraces } from './series'
 import { Footer, IncidentBanner } from './Status'
@@ -32,15 +33,22 @@ export function Dashboard({
   onRangeChange,
 }: Props) {
   const { reading, grid, history, timeZone, range } = snapshot
+  const [watchingSince] = useState(snapshot.now)
+  const power = powerStatus(snapshot.recentPower, now, watchingSince)
+
   const stale = !reading || now - reading.at > snapshot.staleMs
   const socAt = reading?.socAt ?? reading?.at
   const staleSoc = stale || socAt === undefined || now - socAt > snapshot.staleMs
   const hidePrediction =
-    staleSoc || reconnecting || reading?.soc == null || pendingRange !== null
+    staleSoc ||
+    power.delayed.includes('battery') ||
+    reconnecting ||
+    reading?.soc == null ||
+    pendingRange !== null
 
   const end = grid.lastGood ?? reading?.at ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
-  const status = { snapshot, now, stale, reconnecting, clock }
+  const status = { snapshot, now, power, stale, reconnecting, clock }
   const axis = timeline(range, end, timeZone)
   const traces = useMemo(
     () => buildTraces(history, axis.bucketMs, snapshot.chartGapMs, end),
@@ -66,7 +74,7 @@ export function Dashboard({
     >
       <IncidentBanner {...status} />
 
-      <Readings snapshot={snapshot} now={now} stale={stale} clock={clock} />
+      <Readings snapshot={snapshot} now={now} stale={stale} clock={clock} power={power} />
 
       <div
         data-two-rows={chart.axis.twoRows}

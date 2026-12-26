@@ -1,4 +1,4 @@
-import type { Reading, RecentPower } from '../model.ts'
+import { powerChannels, type Bucket, type Reading, type RecentPower } from '../model.ts'
 
 import type { Site } from './site.ts'
 
@@ -172,15 +172,22 @@ export function readings(site: Site, rows: Metric[], from: number): Reading[] {
 
 // The top row can show values from different sweeps. Keep them separate
 // from the aligned frames used by the API, history, predictions and alerts.
-export function recentPower(rows: Reading[], previous: RecentPower = {}): RecentPower {
+export function recentPower(
+  rows: (Reading | Bucket)[],
+  previous: RecentPower = {},
+): RecentPower {
   const latest = { ...previous }
 
   for (const row of rows) {
-    for (const key of ['solar', 'home', 'battery', 'grid'] as const) {
+    for (const key of powerChannels) {
       const watts = row[key]
-      const measured = row[`${key}At`]
+      if (watts === null) continue
+
+      // Archived buckets store the last measured time of each series.
+      // Never use the bucket boundary as a measurement timestamp.
+      const measured = 'min' in row ? (row.measuredAt?.[key] ?? null) : row[`${key}At`]
       const at = measured === undefined ? row.at : measured
-      if (watts === null || at === null || at < (latest[key]?.at ?? -Infinity)) continue
+      if (at === null || at < (latest[key]?.at ?? -Infinity)) continue
 
       latest[key] = { watts, at }
     }

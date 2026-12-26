@@ -43,7 +43,6 @@ function createFeed() {
 
   function snapshot(range?: RangeKey) {
     const data = fixture(scene, range)
-    // Match the service's freshness window, which outlasts the power tiles.
     data.staleMs = 8000
     data.now += offset
     if (data.reading) {

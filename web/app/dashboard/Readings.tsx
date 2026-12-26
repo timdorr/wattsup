@@ -1,7 +1,8 @@
-import { powerHoldMs, type PowerChannel, type Snapshot } from '../../model'
+import type { PowerChannel, Snapshot } from '../../model'
 import { powerColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
+import type { PowerStatus } from './powerStatus'
 
 const colors = {
   Solar: 'text-solar',
@@ -29,16 +30,6 @@ function direction(name: Channel, watts: number) {
   }
 }
 
-function lastValue(name: Channel, watts: number | null) {
-  if (watts === null) return 'No reading'
-
-  let label = 'Last'
-  if (watts !== 0 && name === 'Battery') label += watts > 0 ? ' discharge' : ' charge'
-  if (watts !== 0 && name === 'Grid') label += watts > 0 ? ' import' : ' export'
-
-  return `${label} ${kilowatts(watts)} kW`
-}
-
 function kilowatts(watts: number) {
   return (Math.abs(watts) / 1000).toFixed(1)
 }
@@ -47,7 +38,7 @@ interface TileProps {
   name: Channel
   thresholds: Thresholds
   watts: number | null
-  stale: boolean
+  lastReading: string | null
   down?: boolean
   unknown?: boolean
   online?: boolean
@@ -55,10 +46,10 @@ interface TileProps {
   backup?: boolean
 }
 
-function Value({ watts, down, unknown, stale, name, thresholds }: TileProps) {
+function Value({ watts, down, unknown, lastReading, name, thresholds }: TileProps) {
   if (down) return <span className="text-power text-outage">Down</span>
 
-  if (watts === null || stale) {
+  if (watts === null) {
     if (unknown) {
       return <span className="text-unknown tracking-[-0.03em] text-warning">Unknown</span>
     }
@@ -66,11 +57,12 @@ function Value({ watts, down, unknown, stale, name, thresholds }: TileProps) {
     return <span className="ml-5 text-missing tracking-[-0.02em] text-muted">N/A</span>
   }
 
+  const color = lastReading ? 'text-muted' : powerColor(name, watts, thresholds)
+
   return (
     <span className="flex items-baseline gap-24 narrow:gap-14">
       <span
-        className={`text-power transition-colors duration-300 motion-reduce:transition-none
-          ${powerColor(name, watts, thresholds)}`}
+        className={`text-power transition-colors duration-300 motion-reduce:transition-none ${color}`}
       >
         {kilowatts(watts)}
       </span>
@@ -79,7 +71,7 @@ function Value({ watts, down, unknown, stale, name, thresholds }: TileProps) {
   )
 }
 
-function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TileProps) {
+function Detail({ name, watts, down, unknown, backup, lastDown }: TileProps) {
   if (down && backup) return <strong className="font-heading text-ink">On backup</strong>
   if (down) return 'Grid outage'
 
@@ -87,8 +79,6 @@ function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TilePro
     return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
   }
 
-  if (stale)
-    return <span className="text-muted narrow:text-meta">{lastValue(name, watts)}</span>
   if (watts === null) return 'No reading'
 
   return (
@@ -110,8 +100,8 @@ function Detail({ name, watts, stale, down, unknown, backup, lastDown }: TilePro
 }
 
 function Tile(props: TileProps) {
-  const { name, watts, down, unknown, stale } = props
-  const showUnknown = unknown && !stale && watts !== null
+  const { name, watts, down, unknown, lastReading } = props
+  const showUnknown = unknown && watts !== null
 
   return (
     <section
@@ -125,6 +115,13 @@ function Tile(props: TileProps) {
       >
         <Icon name={name} className="size-40" />
         {name}
+
+        {lastReading && !down && (
+          <span className="text-warning" title={lastReading}>
+            <Icon name="clock" className="size-28 narrow:size-26" />
+            <span className="sr-only">{lastReading}</span>
+          </span>
+        )}
 
         {props.online && (
           <span className="flex items-center gap-8 text-tick text-reading-green narrow:text-caption">
@@ -158,28 +155,33 @@ function Tile(props: TileProps) {
 
 export function Readings({
   snapshot,
+  power,
   now,
   stale,
   clock,
 }: {
   snapshot: Snapshot
+  power: PowerStatus
   now: number
   stale: boolean
   clock: Intl.DateTimeFormat
 }) {
-  const { grid, reading, thresholds, recentPower } = snapshot
-  const shared = { stale, thresholds }
+  const { grid, thresholds, recentPower } = snapshot
   const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
 
-  function watts(key: PowerChannel) {
-    // During a site failure the tiles show labeled last readings instead.
-    if (stale) return reading?.[key] ?? null
-
+  function value(key: PowerChannel) {
     const sample = recentPower[key]
-    if (!sample || now - sample.at > powerHoldMs || sample.at > now) return null
-    if (key === 'grid' && grid.since !== null && sample.at < grid.since) return null
+    const beforeOutage =
+      key === 'grid' && grid.since !== null && sample && sample.at < grid.since
+    if (!sample || sample.at > now || beforeOutage) {
+      return { watts: null, lastReading: null, thresholds }
+    }
 
-    return sample.watts
+    const lastReading = power.delayed.includes(key)
+      ? `Last known reading at ${clock.format(sample.at)}`
+      : null
+
+    return { watts: sample.watts, lastReading, thresholds }
   }
 
   return (
@@ -187,16 +189,15 @@ export function Readings({
       className="grid grid-cols-4 border-b-[0.1rem] border-line p-(--reading-padding)
         phone:grid-cols-2 phone:gap-y-40"
     >
-      <Tile name="Solar" watts={watts('solar')} {...shared} />
+      <Tile name="Solar" {...value('solar')} />
 
-      <Tile name="Home" watts={watts('home')} {...shared} />
+      <Tile name="Home" {...value('home')} />
 
-      <Tile name="Battery" watts={watts('battery')} {...shared} />
+      <Tile name="Battery" {...value('battery')} />
 
       <Tile
         name="Grid"
-        watts={watts('grid')}
-        {...shared}
+        {...value('grid')}
         online={!stale && grid.state === 'up'}
         down={!stale && grid.state === 'down'}
         unknown={stale || grid.state === 'unknown'}

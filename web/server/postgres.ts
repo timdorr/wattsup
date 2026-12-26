@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import postgres from 'postgres'
 
-import type { Bucket, Reading, RecentPower } from '../model.ts'
+import { powerChannels, type Bucket, type Reading, type RecentPower } from '../model.ts'
 import {
   defaultRange,
   predictionRange,
@@ -122,6 +122,13 @@ export function telemetry(
   let busy = false
   let stopped = false
 
+  // During a restart the latest valid total may predate the live query.
+  // Reuse the existing newest-first history load for display only.
+  function restorePower(rows: Reading[] | Bucket[]) {
+    if (powerChannels.every((key) => power[key])) return
+    power = recentPower(rows, power)
+  }
+
   async function page(start: number, end: number) {
     const rows = await load(start, end)
     return readings(site, rows, start)
@@ -142,6 +149,7 @@ export function telemetry(
   async function olderHour(start: number, refresh: boolean) {
     const saved = !refresh && (await cache?.read(start))
     if (saved) {
+      restorePower(saved)
       history.archive(saved)
       return
     }
@@ -153,6 +161,7 @@ export function telemetry(
       await wait(10)
     }
 
+    restorePower(rows)
     const buckets = compactHour(rows, start)
     history.archive(buckets)
     await save(buckets)
@@ -185,7 +194,9 @@ export function telemetry(
           await olderHour(start, job === repair)
         } else {
           start = Math.max(job.from, cutoff, end - 10 * minute)
-          history.record(await page(start, end))
+          const rows = await page(start, end)
+          restorePower(rows)
+          history.record(rows)
           await wait(10)
         }
 

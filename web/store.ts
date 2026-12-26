@@ -1,14 +1,24 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
-import type { Bucket, Snapshot, Update } from './model'
+import { powerChannels, type Bucket, type Snapshot, type Update } from './model'
 
 export function mergeUpdate(previous: Snapshot | null, event: Update): Snapshot | null {
   const { first, reset, ...snapshot } = event
   if (previous && event.now < previous.now) return previous
   if (previous?.now === event.now && previous.range === event.range) return previous
+  if (!previous) return reset ? snapshot : null
+  if (!reset && previous.range !== snapshot.range) return previous
+
+  // A new server process may still be warming its history on reconnect.
+  // Keep any newer values the viewer already has, with their original age.
+  const power = { ...snapshot.recentPower }
+  for (const key of powerChannels) {
+    const known = previous.recentPower[key]
+    if (known && known.at > (power[key]?.at ?? -Infinity)) power[key] = known
+  }
+  snapshot.recentPower = power
   if (reset) return snapshot
-  if (!previous || previous.range !== snapshot.range) return previous
 
   // Empty buckets are explicit. A delayed repair replaces only its own
   // timestamp, without erasing more recent measurements.

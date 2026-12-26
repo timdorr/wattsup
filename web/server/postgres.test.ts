@@ -90,6 +90,14 @@ test('first launch during a stall repairs queued readings from before launch', a
       expect(source.summary(now).history.at(-1)?.at).toBe(now - 120_000)
     })
 
+    // The live query returned no frame, but the display has the last total
+    // with its real age, independent of the viewer's range.
+    expect(source.summary(now, '7d').recentPower.home).toEqual({
+      at: now - 120_000,
+      watts: 4000,
+    })
+    expect(await source.poll(now + 1000)).toEqual([])
+
     metrics.push(...sample(now - 60_000), ...sample(now + 25_000))
     expect(await source.poll(now + 26_000)).toMatchObject([{ at: now + 25_000 }])
 

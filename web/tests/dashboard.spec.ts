@@ -62,7 +62,12 @@ const cases = {
     '12:30 PM',
     '2 min ago',
     'Unknown',
-    'Last 18.4 kW',
+    '18.4',
+    '18,400 W',
+    '6,200 W',
+    '10,000 W',
+    '2,200 W',
+    'Exporting',
   ],
 }
 

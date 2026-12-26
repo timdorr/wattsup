@@ -10,9 +10,9 @@ export interface Values {
   soc: number | null
 }
 
-export const powerHoldMs = 5000
+export const powerChannels = ['solar', 'home', 'battery', 'grid'] as const
 
-export type PowerChannel = Exclude<keyof Values, 'soc'>
+export type PowerChannel = (typeof powerChannels)[number]
 
 export type RecentPower = Partial<Record<PowerChannel, { at: number; watts: number }>>
 

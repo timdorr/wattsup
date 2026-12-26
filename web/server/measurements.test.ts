@@ -117,6 +117,24 @@ describe('site measurements', () => {
     expect(recentPower([first], power)).toEqual(power)
   })
 
+  test('archived display values use real per-channel times and cannot replace live measurements', () => {
+    const values = { solar: 0, grid: 200, battery: -400, home: 600, soc: 70 }
+    const bucket = {
+      ...values,
+      at: 0,
+      min: values,
+      max: values,
+      measuredAt: { solar: 1000, grid: 2500, battery: 2000 },
+    }
+    const live = { grid: { at: 5000, watts: 0 } }
+
+    expect(recentPower([bucket], live)).toEqual({
+      solar: { at: 1000, watts: 0 },
+      grid: live.grid,
+      battery: { at: 2000, watts: -400 },
+    })
+  })
+
   test('uses signed watts per unit and only enabled PV inputs', () => {
     const profile = structuredClone(site)
     profile.solar.inputs = [{ device: 2, registers: [187] }]

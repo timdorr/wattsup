@@ -1,6 +1,7 @@
 import type { Snapshot } from '../../model'
 
 import { Icon } from './icons'
+import type { PowerStatus } from './powerStatus'
 
 function elapsed(milliseconds: number) {
   const minutes = Math.max(0, Math.floor(milliseconds / 60_000))
@@ -14,27 +15,17 @@ function elapsed(milliseconds: number) {
 
 interface StatusProps {
   snapshot: Snapshot
+  power: PowerStatus
   now: number
   stale: boolean
   reconnecting: boolean
   clock: Intl.DateTimeFormat
 }
 
-function banner({ now, snapshot, stale, reconnecting, clock }: StatusProps) {
-  const { grid, reading } = snapshot
-  const last = reading?.at ?? grid.lastGood
+function banner({ now, snapshot, power, stale, reconnecting, clock }: StatusProps) {
+  const { grid } = snapshot
 
-  if (stale) {
-    return {
-      title: reconnecting ? 'Connection interrupted' : 'Data unavailable',
-      detail: last === null ? 'Waiting for readings' : `Last reading ${clock.format(last)}`,
-      duration: last === null ? null : `${elapsed(now - last)} ago`,
-      style: 'bg-[#36291e] text-warning',
-      icon: 'clock' as const,
-    }
-  }
-
-  if (grid.state === 'down' && grid.since !== null) {
+  if (!stale && grid.state === 'down' && grid.since !== null) {
     return {
       title: 'Grid outage',
       detail: `Since ${clock.format(grid.since)}`,
@@ -44,7 +35,26 @@ function banner({ now, snapshot, stale, reconnecting, clock }: StatusProps) {
     }
   }
 
-  return null
+  if (!power.delayed.length) return null
+
+  const warning = { style: 'bg-[#36291e] text-warning', icon: 'clock' as const }
+  if (power.unavailable) {
+    const last = power.latest
+    return {
+      ...warning,
+      title: reconnecting ? 'Connection interrupted' : 'Data unavailable',
+      detail: last === null ? 'Waiting for readings' : `Last reading ${clock.format(last)}`,
+      duration: last === null ? null : `${elapsed(now - last)} ago`,
+    }
+  }
+
+  const names = power.delayed.map((key) => key[0].toUpperCase() + key.slice(1))
+  return {
+    ...warning,
+    title: 'Data delayed',
+    detail: names.join(', '),
+    duration: null,
+  }
 }
 
 export function IncidentBanner(props: StatusProps) {
@@ -78,11 +88,18 @@ export function IncidentBanner(props: StatusProps) {
   )
 }
 
-export function Footer({ snapshot, now, stale, reconnecting }: StatusProps) {
+export function Footer({ snapshot, now, power, reconnecting }: StatusProps) {
   const { timeZone, reading } = snapshot
   const time = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'medium' })
-  const label = reconnecting ? 'Reconnecting' : stale ? 'Stale' : 'Live'
-  const live = !stale && !reconnecting
+
+  let label = 'Live'
+  if (reconnecting) label = 'Reconnecting'
+  else if (power.unavailable) label = 'Stale'
+  else if (power.latest === null) label = 'Waiting'
+  else if (power.delayed.length) label = 'Delayed'
+
+  const live = label === 'Live'
+  const at = power.unavailable ? now : (reading?.at ?? power.latest ?? now)
 
   return (
     <footer
@@ -115,7 +132,7 @@ export function Footer({ snapshot, now, stale, reconnecting }: StatusProps) {
       </span>
 
       <time className="border-l border-line pl-18 text-tick text-label narrow:pl-14 narrow:text-clock">
-        {time.format(stale ? now : reading?.at)}
+        {time.format(at)}
       </time>
     </footer>
   )
