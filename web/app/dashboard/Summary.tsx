@@ -6,6 +6,7 @@ import { Icon } from './icons'
 import { Crosshair } from './Inspection'
 import { PlotFrame } from './PlotFrame'
 import { Prediction } from './Prediction'
+import type { Traces } from './series'
 import { Sparkline } from './Sparkline'
 import type { Timeline } from './timeline'
 import { Trace } from './Trace'
@@ -26,7 +27,7 @@ interface LevelProps {
   stale: boolean
   axis: Timeline
   history: Bucket[]
-  gapMs: number
+  traces: Traces
   soc: number | null
   thresholds: Thresholds
 }
@@ -39,7 +40,7 @@ export function BatteryLevel({
   stale,
   axis,
   thresholds,
-  gapMs,
+  traces,
   range,
   prediction,
   outages,
@@ -54,7 +55,7 @@ export function BatteryLevel({
   const x = (at: number) => width * position(at)
   const y = (percent: number) => 110 - (110 * (percent - low)) / span
 
-  const first = history[0]?.soc
+  const first = traces.soc.runs[0]?.[0]
   const level = soc === null ? 'N/A' : `${Math.round(soc)}%`
   const unavailable = stale || soc === null
   const interval = predictionRange(range)
@@ -109,18 +110,17 @@ export function BatteryLevel({
         {first != null && (
           <span
             className="absolute right-full mr-16 -translate-y-1/2 text-scale text-label"
-            style={{ top: `${(y(first) * 100) / 110}%` }}
+            style={{ top: `${(y(first.y) * 100) / 110}%` }}
           >
-            {Math.round(first)}%
+            {Math.round(first.y)}%
           </span>
         )}
 
         <svg className="absolute size-full overflow-visible" aria-hidden="true">
           <Trace
             series="soc"
-            history={history}
+            traces={traces}
             bucketMs={bucketMs}
-            gapMs={gapMs}
             thresholds={thresholds}
             x={x}
             y={y}
@@ -131,8 +131,8 @@ export function BatteryLevel({
 
           {first != null && (
             <circle
-              cx="0"
-              cy={`${(y(first) * 100) / 110}%`}
+              cx={`${(x(first.x) * 100) / width}%`}
+              cy={`${(y(first.y) * 100) / 110}%`}
               className="fill-battery [r:0.28rem] narrow:[r:3px]"
             />
           )}

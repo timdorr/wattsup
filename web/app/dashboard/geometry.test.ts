@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Bucket } from '../../model'
 
 import { curve, interpolatedValue, trace } from './geometry'
+import { buildTraces } from './series'
 
 function bucket(at: number, grid: number | null): Bucket {
   const values = { grid, home: null, solar: null, battery: null, soc: null }
@@ -12,13 +13,10 @@ function bucket(at: number, grid: number | null): Bucket {
 
 function plot(history: Bucket[], gapMs = 0) {
   return trace(
-    history,
-    'grid',
+    buildTraces(history, 20_000, gapMs, Infinity).grid,
     (at) => at / 1000,
     (watts) => 50 - watts,
     100,
-    20_000,
-    gapMs,
   )
 }
 
@@ -76,7 +74,7 @@ describe('monotone curves', () => {
 })
 
 describe('history traces', () => {
-  it('breaks both paths across missing values or omitted buckets, preserving real zeroes', () => {
+  it('breaks both paths across empty or omitted buckets, preserving real zeroes', () => {
     const result = plot([
       bucket(0, 0),
       bucket(20_000, 5),
@@ -90,7 +88,7 @@ describe('history traces', () => {
     expect(result.tip).toEqual({ x: 120, y: 52 })
   })
 
-  it('bridges only bounded gaps and never extrapolates from a single observation', () => {
+  it('bridges only brief site gaps and never extrapolates from a single observation', () => {
     const rows = [
       bucket(0, null),
       bucket(20_000, 0),
@@ -122,17 +120,18 @@ describe('hover interpolation', () => {
   it('matches the displayed Bézier through unevenly timed measurements', () => {
     const rows = [bucket(0, 0), bucket(20_000, 8), bucket(40_000, 10), bucket(60_000, -5)]
     rows[1].measuredAt = { grid: 32_000 }
+    const { grid } = buildTraces(rows, 20_000, 0, 80_000)
     const [, , middle] = plot(rows).line.split('C')
     const [, y1, , y2] = middle.split(' ').map(Number)
 
     for (const t of [0, 0.1, 0.5, 0.75, 1]) {
       const at = 32_000 + t * 28_000
       const expected = 50 - bezier(42, y1, y2, 40, t)
-      expect(interpolatedValue(rows, 'grid', at, 80_000, 20_000, 0)).toBeCloseTo(expected, 3)
+      expect(interpolatedValue(grid, at)).toBeCloseTo(expected, 3)
     }
   })
 
-  it('only bridges the same short gaps as the line and ignores disconnected neighbors', () => {
+  it('bridges the same site gaps as the line and ignores disconnected neighbors', () => {
     const rows = [
       bucket(0, 80),
       bucket(60_000, -10),
@@ -140,29 +139,35 @@ describe('hover interpolation', () => {
       bucket(100_000, 10),
       bucket(160_000, -80),
     ]
-    const read = (at: number) => interpolatedValue(rows, 'grid', at, 180_000, 20_000, 20_000)
+    const { grid } = buildTraces(rows, 20_000, 20_000, 180_000)
+    const read = (at: number) => interpolatedValue(grid, at)
 
     expect(read(50_000)).toBeNull()
     expect(read(90_000)).toBeCloseTo(-5)
     expect(read(100_000)).toBeCloseTo(0)
     expect(read(150_000)).toBeNull()
-    expect(interpolatedValue(rows, 'grid', 100_000, 180_000, 20_000, 19_999)).toBeNull()
+    const shorter = buildTraces(rows, 20_000, 19_999, 180_000)
+    expect(interpolatedValue(shorter.grid, 100_000)).toBeNull()
   })
 
   it('keeps real zeroes and never invents values before or after a trace', () => {
     const rows = [bucket(0, null), bucket(20_000, 0), bucket(40_000, null)]
-    const read = (at: number) => interpolatedValue(rows, 'grid', at, 60_000, 20_000, 60_000)
+    const { grid, soc } = buildTraces(rows, 20_000, 60_000, 60_000)
+    const read = (at: number) => interpolatedValue(grid, at)
+
     expect(read(39_999)).toBeNull()
     expect(read(40_000)).toBe(0)
     expect(read(40_001)).toBeNull()
 
-    expect(interpolatedValue([], 'grid', 0, 0, 20_000, 0)).toBeNull()
-    expect(interpolatedValue(rows, 'soc', 40_000, 60_000, 20_000, 0)).toBeNull()
+    expect(interpolatedValue(buildTraces([], 20_000, 0, 0).grid, 0)).toBeNull()
+    expect(interpolatedValue(soc, 40_000)).toBeNull()
   })
 
   it('clips a partially filled final bucket to the end of the plotted window', () => {
     const rows = [bucket(0, 0), bucket(20_000, 16)]
-    const read = (at: number) => interpolatedValue(rows, 'grid', at, 30_000, 20_000, 0)
+    const { grid } = buildTraces(rows, 20_000, 0, 30_000)
+    const read = (at: number) => interpolatedValue(grid, at)
+
     expect(read(25_000)).toBeCloseTo(8)
     expect(read(30_000)).toBe(16)
     expect(read(30_001)).toBeNull()

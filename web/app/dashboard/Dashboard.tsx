@@ -1,9 +1,12 @@
+import { useMemo } from 'react'
+
 import type { Snapshot } from '../../model'
 import type { RangeKey } from '../../ranges'
 
 import { History } from './History'
 import { Inspection } from './Inspection'
 import { Readings } from './Readings'
+import { buildTraces } from './series'
 import { Footer, IncidentBanner } from './Status'
 import { BatteryLevel, Totals } from './Summary'
 import { timeline } from './timeline'
@@ -38,13 +41,19 @@ export function Dashboard({
   const end = grid.lastGood ?? reading?.at ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
   const status = { snapshot, now, stale, reconnecting, clock }
+  const axis = timeline(range, end, timeZone)
+  const traces = useMemo(
+    () => buildTraces(history, axis.bucketMs, snapshot.chartGapMs, end),
+    [history, axis.bucketMs, snapshot.chartGapMs, end],
+  )
+
   const chart = {
     history,
     range,
-    axis: timeline(range, end, timeZone),
+    axis,
+    traces,
     outages: grid.outages,
     stale,
-    gapMs: snapshot.chartGapMs,
     thresholds: snapshot.thresholds,
     sidebar: !weatherUrl,
   }
@@ -71,7 +80,7 @@ export function Dashboard({
           history={history}
           end={end}
           timeZone={timeZone}
-          gapMs={chart.gapMs}
+          traces={traces}
         >
           <BatteryLevel
             {...chart}

@@ -1,6 +1,7 @@
 import type { Bucket, Values } from '../../model'
 
 import { interpolatedValue } from './geometry'
+import { hasReading, type Traces } from './series'
 
 export interface Observation extends Values {
   at: number
@@ -45,20 +46,11 @@ export function stepBucket(history: Bucket[], from: number | undefined, directio
   return rows.find((bucket) => {
     if (from !== undefined && direction * (bucket.at - from) <= 0) return false
 
-    return [bucket.solar, bucket.home, bucket.grid, bucket.battery, bucket.soc].some(
-      (value) => value !== null,
-    )
+    return hasReading(bucket)
   })
 }
 
-export function cursorReadings(
-  direct: Values | null,
-  history: Bucket[],
-  at: number,
-  end: number,
-  bucketMs: number,
-  gapMs: number,
-) {
+export function cursorReadings(direct: Values | null, traces: Traces, at: number) {
   const estimates = new Set<keyof Values>()
   const values: Values = { solar: null, home: null, battery: null, grid: null, soc: null }
 
@@ -69,7 +61,7 @@ export function cursorReadings(
       continue
     }
 
-    const estimate = interpolatedValue(history, key, at, end, bucketMs, gapMs)
+    const estimate = interpolatedValue(traces[key], at)
     if (estimate !== null) {
       estimates.add(key)
       values[key] = estimate

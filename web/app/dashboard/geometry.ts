@@ -1,9 +1,4 @@
-import type { Bucket, Values } from '../../model'
-
-interface Point {
-  x: number
-  y: number
-}
+import type { Point, Series } from './series'
 
 function slope(a: Point, b: Point) {
   return a.x === b.x ? 0 : (b.y - a.y) / (b.x - a.x)
@@ -77,57 +72,28 @@ export function curve(points: readonly (Point | null)[], floor: number) {
   return { line, fill }
 }
 
-function sampleTime(bucket: Bucket, key: keyof Values, bucketMs: number) {
-  return bucket.measuredAt?.[key] ?? bucket.at + bucketMs
-}
+// Search the same timestamped points that form the SVG. No segment
+// exists outside a run, even if another run has values on the other side.
+export function interpolatedValue(series: Series, at: number): number | null {
+  const points = series.runs.find((run) => run[0].x <= at && at <= run[run.length - 1].x)
+  if (!points) return null
 
-function maxSpan(bucketMs: number, gapMs: number) {
-  return bucketMs + Math.min(gapMs, 2 * bucketMs)
-}
-
-export function interpolatedValue(
-  history: Bucket[],
-  key: keyof Values,
-  at: number,
-  end: number,
-  bucketMs: number,
-  gapMs: number,
-): number | null {
-  if (at > end) return null
-
-  const span = maxSpan(bucketMs, gapMs)
-  const time = (bucket: Bucket) => Math.min(end, sampleTime(bucket, key, bucketMs))
-
-  // Find the segment under the cursor. Its tangents depend only on the
-  // immediate neighbors in this run, so a pointer move needn't redraw it.
   let low = 0
-  let high = history.length
+  let high = points.length - 1
   while (low < high) {
     const mid = Math.floor((low + high) / 2)
-    if (time(history[mid]) < at) low = mid + 1
+    if (points[mid].x < at) low = mid + 1
     else high = mid
   }
 
-  function neighbor(index: number, direction: 1 | -1, origin: number) {
-    for (let i = index; history[i]; i += direction) {
-      const bucket = history[i]
-      if (Math.abs(bucket.at - origin) > span) break
-
-      const value = bucket[key]
-      if (value !== null) return { x: time(bucket), y: value, at: bucket.at, index: i }
-    }
-  }
-
-  if (low === history.length) return null
-  const b = neighbor(low, 1, history[low].at)
-  if (!b) return null
+  const b = points[low]
   if (b.x === at) return b.y
 
-  const a = neighbor(low - 1, -1, b.at)
-  if (!a) return null
+  const a = points[low - 1]
+  if (a.y === b.y) return a.y
 
-  const before = neighbor(a.index - 1, -1, a.at)
-  const after = neighbor(b.index + 1, 1, b.at)
+  const before = points[low - 2]
+  const after = points[low + 1]
   const startSlope = before ? tangent(before, a, b) : slope(a, b)
   const endSlope = after ? tangent(a, b, after) : slope(a, b)
   const { y1, y2 } = controls(a, b, startSlope, endSlope)
@@ -138,46 +104,24 @@ export function interpolatedValue(
 }
 
 export function trace(
-  history: Bucket[],
-  key: keyof Values,
+  series: Series,
   x: (at: number) => number,
   y: (value: number) => number,
   floor: number,
-  bucketMs: number,
-  gapMs: number,
 ) {
+  const project = (point: Point) => ({ x: x(point.x), y: y(point.y) })
   const points: (Point | null)[] = []
-  const span = maxSpan(bucketMs, gapMs)
-  let previous: number | undefined
-  let tip: Point | null = null
   let spikes = ''
 
-  for (const bucket of history) {
-    const value = bucket[key]
-    if (value === null) {
-      tip = null
-      continue
-    }
-
-    // Buckets can be empty or absent. A gap is eligible only once we have
-    // both endpoints. Nothing is drawn beyond the last actual value.
-    if (previous !== undefined && bucket.at - previous > span) {
-      points.push(null)
-    }
-
-    previous = bucket.at
-    const at = sampleTime(bucket, key, bucketMs)
-    tip = { x: x(at), y: y(value) }
-    points.push(tip)
-
-    // The extrema have no recorded order. A separate range mark leaves
-    // the sign changes of the measured series intact.
-    const low = bucket.min[key]
-    const high = bucket.max[key]
-    if (low !== null && high !== null && low !== high) {
-      spikes += `M${coordinate(tip.x)} ${coordinate(y(low))}V${coordinate(y(high))}`
-    }
+  for (const run of series.runs) {
+    if (points.length) points.push(null)
+    for (const point of run) points.push(project(point))
   }
 
+  for (const { at, low, high } of series.extrema) {
+    spikes += `M${coordinate(x(at))} ${coordinate(y(low))}V${coordinate(y(high))}`
+  }
+
+  const tip = series.tip && project(series.tip)
   return { ...curve(points, floor), spikes, tip }
 }

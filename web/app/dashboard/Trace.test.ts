@@ -5,18 +5,18 @@ import { expect, test } from 'vitest'
 
 import { defaultThresholds } from '../../thresholds'
 
+import { buildTraces } from './series'
 import { Trace } from './Trace'
 
 test('multiple server-rendered battery traces reference their own gradient', () => {
   function chart() {
     return createElement(Trace, {
       series: 'battery',
-      history: [],
+      traces: buildTraces([], 5000, 10_000, 0),
       x: (time) => time,
       y: (watts) => 100 - watts / 200,
       width: 600,
       height: 200,
-      gapMs: 10_000,
       bucketMs: 5000,
       thresholds: defaultThresholds,
       showTip: false,

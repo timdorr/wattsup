@@ -4,6 +4,7 @@ import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import type { Bucket, Values } from '../../model'
 import { rangeSpec, type RangeKey } from '../../ranges'
 
+import { interpolatedValue } from './geometry'
 import { InspectionTooltip } from './InspectionTooltip'
 import {
   bucketAt,
@@ -13,6 +14,7 @@ import {
   stepBucket,
   timeAt,
 } from './selection'
+import { hasReading, type Traces } from './series'
 import { useObservation } from './useObservation'
 
 interface Selection {
@@ -28,13 +30,14 @@ interface InspectionProps {
   end: number
   range: RangeKey
   timeZone: string
-  gapMs: number
+  traces: Traces
   children: ReactNode
 }
 
 interface Cursor {
   at: number
   values: Values
+  level: number | null
   estimates: Set<keyof Values>
   time: string
   aggregate: string | null
@@ -70,7 +73,7 @@ export function Inspection({
   end,
   range,
   timeZone,
-  gapMs,
+  traces,
   children,
 }: InspectionProps) {
   const { windowMs, bucketMs } = rangeSpec(range)
@@ -119,19 +122,14 @@ export function Inspection({
   let cursor: Cursor | null = null
   if (selection) {
     const { target, bucket } = selection
-    const useBucket = exact === undefined && bucket !== null
+    const useBucket = exact === undefined && bucket !== null && hasReading(bucket)
     const at = useBucket ? selection.at : (exact?.at ?? target)
 
     cursor = {
       at,
-      ...cursorReadings(
-        useBucket ? bucket : (exact ?? null),
-        history,
-        at,
-        end,
-        bucketMs,
-        gapMs,
-      ),
+      ...cursorReadings(useBucket ? bucket : (exact ?? null), traces, at),
+      // The dot follows the trend. The tooltip retains the measured percentage.
+      level: interpolatedValue(traces.soc, at),
       time: clock.format(at),
       aggregate: useBucket ? intervalLabel(bucketMs) : null,
     }
@@ -191,7 +189,8 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
       const position = ((clientX - left) / plotWidth) * width
       const target = timeAt(position, start, end, x)
       const bucket = bucketAt(history, target, bucketMs)
-      const at = bucket ? representativeTime(bucket, end, bucketMs) : target
+      const at =
+        bucket && hasReading(bucket) ? representativeTime(bucket, end, bucketMs) : target
 
       select({ target, at, bucket, plot, touch })
     })
@@ -275,7 +274,8 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
           style={{ left: (x(cursor.at) * 100) / width + '%' }}
         >
           {series.map((key) => {
-            const value = cursor.values[key]
+            const value =
+              key === 'soc' ? (cursor.level ?? cursor.values.soc) : cursor.values[key]
             if (value == null) return null
 
             return (

@@ -11,6 +11,7 @@ import {
   timeAt,
   tooltipPosition,
 } from './selection'
+import { buildTraces } from './series'
 
 function bucket(at: number, grid: number | null): Bucket {
   const values = { solar: null, home: null, battery: null, soc: null, grid }
@@ -98,16 +99,15 @@ test('touch tooltips move away from the plot in portrait and to the side in land
 test('the cursor fills only missing series where the chart draws a line', () => {
   const history = [bucket(0, -3000), bucket(5000, null), bucket(10000, 1000)]
   const direct = { solar: 0, home: 7880, battery: null, grid: null, soc: 75 }
-  const cursor = cursorReadings(direct, history, 10000, 15000, 5000, 5000)
+  const traces = buildTraces(history, 5000, 5000, 15000)
+  const cursor = cursorReadings(direct, traces, 10000)
 
   expect(cursor.values).toEqual({ ...direct, grid: -1000 })
   expect([...cursor.estimates]).toEqual(['grid'])
   expect(direct.grid).toBeNull()
-  expect(
-    cursorReadings({ ...direct, grid: 0 }, history, 10000, 15000, 5000, 5000).values.grid,
-  ).toBe(0)
+  expect(cursorReadings({ ...direct, grid: 0 }, traces, 10000).values.grid).toBe(0)
 
-  const gap = cursorReadings(null, history, 10000, 15000, 5000, 1000)
+  const gap = cursorReadings(null, buildTraces(history, 5000, 1000, 15000), 10000)
   expect(gap.values.grid).toBeNull()
   expect(gap.estimates.size).toBe(0)
 })

@@ -6,6 +6,7 @@ import { Crosshair } from './Inspection'
 import { Icon } from './icons'
 import { RangeSelector } from './RangeSelector'
 import { PlotFrame } from './PlotFrame'
+import type { Traces } from './series'
 import type { Timeline } from './timeline'
 import { Trace } from './Trace'
 
@@ -13,7 +14,7 @@ const width = 1100
 
 interface HistoryProps {
   history: Bucket[]
-  gapMs: number
+  traces: Traces
   thresholds: Thresholds
   outages: Grid['outages']
   axis: Timeline
@@ -77,8 +78,7 @@ function limits(history: Bucket[]) {
 }
 
 interface PlotProps {
-  history: Bucket[]
-  gapMs: number
+  traces: Traces
   thresholds: Thresholds
   outages: Grid['outages']
   axis: Timeline
@@ -87,7 +87,7 @@ interface PlotProps {
   limit: number
 }
 
-function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds }: PlotProps) {
+function Plot({ traces, outages, axis, stale, signed, limit, thresholds }: PlotProps) {
   const { bucketMs, position } = axis
   const height = signed ? 175 : 183
   const labels = signed ? [`+${limit} kW`, 0, `−${limit}`] : [`${limit} kW`, limit / 2, 0]
@@ -96,19 +96,18 @@ function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds 
   const y = (watts: number) => (height * (1 - watts / (limit * 1000))) / (signed ? 2 : 1)
   const primary = signed ? 'battery' : 'solar'
   const secondary = signed ? 'grid' : 'home'
-  const a = history.at(-1)?.[primary]
-  const b = history.at(-1)?.[secondary]
+  const a = traces[primary].tip?.y
+  const b = traces[secondary].tip?.y
 
   // Avoid hiding one endpoint behind the other when the lines converge.
   const overlap = a != null && b != null && Math.abs(y(a) - y(b)) < 18
   const chart = {
-    history,
+    traces,
     x,
     y,
     width,
     height,
     bucketMs,
-    gapMs,
     thresholds,
     showTip: !stale && !overlap,
   }
@@ -142,11 +141,10 @@ export function History(props: HistoryProps) {
   const { history, outages, range, stale, axis } = props
   const { generation, exchange } = limits(history)
   const plots = {
-    history,
+    traces: props.traces,
     outages,
     axis,
     stale,
-    gapMs: props.gapMs,
     thresholds: props.thresholds,
   }
 

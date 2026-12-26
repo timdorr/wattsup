@@ -188,6 +188,22 @@ function scenePoint(name: string, t: number) {
   if (t === scene.time) return { ...scene.reading }
 
   const elapsed = scene.time - t
+  // Only the first and last hourly buckets have these two values on a 30-day
+  // chart. The measured grid zero distinguishes partial from total loss.
+  if (name === 'sparse') {
+    if (elapsed >= 30 * 24 * 60 - 60) return { ...scene.reading }
+
+    return { ...scene.reading, solar: null, battery: null, grid: 0 }
+  }
+
+  if (name === 'interrupted' && elapsed >= 20 && elapsed <= 40) {
+    return { solar: null, home: null, battery: null, grid: null, soc: null }
+  }
+
+  if (name === 'whole-percent') {
+    return { ...scene.reading, soc: elapsed >= 29 ? 77 : 78 }
+  }
+
   if ((name === 'evening' || name === 'shortfall') && elapsed <= 360) {
     const battery = Math.round(10000 + 2000 * Math.sin((elapsed * Math.PI) / 10))
     const solar = Math.round(12500 * Math.max(0, Math.min(1, (elapsed - 60) / 180)))

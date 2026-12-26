@@ -1,10 +1,11 @@
 import { useId, useMemo } from 'react'
 
-import type { Bucket, Values } from '../../model'
+import type { Values } from '../../model'
 import type { Thresholds } from '../../thresholds'
 
 import { batteryGradient } from './batteryGradient'
 import { trace } from './geometry'
+import type { Traces } from './series'
 
 const colors = {
   solar: 'text-solar',
@@ -15,14 +16,13 @@ const colors = {
 }
 
 interface TraceProps {
-  history: Bucket[]
+  traces: Traces
   series: keyof Values
   x: (at: number) => number
   y: (value: number) => number
   width: number
   height: number
   bucketMs: number
-  gapMs: number
   thresholds: Thresholds
   showTip: boolean
 }
@@ -51,7 +51,7 @@ function BatteryScale({
 }
 
 export function Trace(props: TraceProps) {
-  const { history, series, x, y, width, height, bucketMs, gapMs, thresholds, showTip } = props
+  const { traces, series, x, y, width, height, bucketMs, thresholds, showTip } = props
   const id = useId()
   const gradient = series === 'battery' ? batteryGradient(thresholds, y) : null
   const fade = series === 'solar' || series === 'soc'
@@ -60,8 +60,8 @@ export function Trace(props: TraceProps) {
   const stroke = gradient ? `url(#${id})` : 'currentColor'
 
   const { line, fill, spikes, tip } = useMemo(
-    () => trace(history, series, x, y, baseline, bucketMs, gapMs),
-    [history, series, x, y, baseline, bucketMs, gapMs],
+    () => trace(traces[series], x, y, baseline),
+    [traces, series, x, y, baseline],
   )
 
   return (
