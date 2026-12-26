@@ -31,3 +31,9 @@ export function parseRange(input: unknown): RangeKey {
 export function rangeSpec(range: RangeKey) {
   return ranges[range]
 }
+
+// Longer charts still show their full window. Limit the battery forecast
+// to recent power so older charge cycles don't dominate today's estimate.
+export function predictionRange(range: RangeKey) {
+  return range === '1h' || range === '3h' ? range : '6h'
+}

@@ -299,33 +299,45 @@ test('a fully covered mixed three-hour window has the same signed integral after
   }
 })
 
-test('exact rolling edges survive old-hour compaction and cross both hour and hot history boundaries', () => {
+test('long charts share the latest six hours of battery energy, including backfill', () => {
   const history = createHistory('UTC')
   const end = 48 * hour + 6_000
-  const edge = [power(1000, -2_000), power(11_000, 8_000), power(295_000, 500)]
+  const start = end - 6 * hour
   const rows = [
-    ...edge,
-    power(305_000, -2_000),
-    power(hour - 2_000, 6000),
-    power(hour + 3_000, -6000),
+    power(5_000, -20_000),
+    power(16_000, -20_000),
     power(22 * hour - 1_000, 7000),
     power(22 * hour + 2_000, 2000),
+    power(start - 5_000, -2_000),
+    power(start + 5_000, 8_000),
+    power(start + 289_000, 500),
+    power(start + 299_000, -2_000),
+    power(start + hour - 8_000, 6000),
+    power(start + hour - 3_000, -6000),
     power(end - 6_000, 2_500.25),
     power(end, 2_500.25),
   ]
   history.record(rows)
-  const before = history.summary(end, '2d').batteryEnergy
-  expect(before.coveredMs).toBe(29_000)
-  expect(before.wattHours).toBeCloseTo(
-    (5 * 5500 - 10 * 750 + 3 * 4500 + 6 * 2500.25) / 3600,
-    10,
-  )
+  const before = history.summary(end, '6h').batteryEnergy
+  expect(before.coveredMs).toBe(26_000)
+  expect(before.wattHours).toBeCloseTo((5 * 5500 - 10 * 750 + 6 * 2500.25) / 3600, 10)
 
   const archived = history.expire(end)
-  expect(history.summary(end, '2d', edge).batteryEnergy).toEqual(before)
-
   const restored = createHistory('UTC')
   for (const blocks of archived) restored.archive(blocks)
   restored.record(rows.filter((row) => row.at >= 22 * hour))
-  expect(restored.summary(end, '2d', edge).batteryEnergy).toEqual(before)
+
+  const six = restored.summary(end, '6h').batteryEnergy
+  expect(six).toEqual(before)
+  for (const key of ['12h', '24h', '2d', '7d', '14d', '30d'] as const) {
+    expect(restored.summary(end, key).batteryEnergy).toBe(six)
+  }
+  const long = restored.summary(end, '30d')
+  expect(long.history.find((bucket) => bucket.at === 0)?.battery).toBe(-20_000)
+  expect(restored.summary(end, '1h').batteryEnergy.coveredMs).toBe(6000)
+
+  restored.record([power(start + 291_000, -10_000)])
+  const repaired = restored.summary(end, '7d').batteryEnergy
+  expect(repaired.wattHours).not.toBe(six.wattHours)
+  expect(repaired).toEqual(restored.summary(end, '6h').batteryEnergy)
 })

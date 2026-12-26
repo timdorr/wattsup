@@ -1,5 +1,5 @@
 import type { BatteryEnergy, Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
-import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { midnight } from '../time.ts'
 
 import {
@@ -161,23 +161,12 @@ function include(bucket: Bucket, row: Reading | Bucket) {
   }
 }
 
-export interface ArchivedBlock {
-  chart: Bucket
-  battery: BatteryBlock
-}
-
 export function compactHour(rows: Reading[], start: number) {
-  const result = Array.from({ length: hour / block }, (_, i) => ({
-    chart: emptyBucket(start + i * block),
-    battery: emptyBatteryBlock(),
-  }))
+  const result = Array.from({ length: hour / block }, (_, i) => emptyBucket(start + i * block))
 
   for (const row of rows) {
-    const entry = result[Math.floor((row.at - start) / block)]
-    if (!entry) continue
-
-    include(entry.chart, row)
-    addBatterySample(entry.battery, row)
+    const bucket = result[Math.floor((row.at - start) / block)]
+    if (bucket) include(bucket, row)
   }
 
   return result
@@ -196,8 +185,9 @@ export function archiveStart(now: number) {
 export function createHistory(timeZone: string) {
   const frames = new Map<number, Reading>()
   const totals = new Map<number, { energy: Today; power: PowerPoint }>()
-  const closed = new Map<number, ArchivedBlock>()
+  const closed = new Map<number, Bucket>()
   const batteryBlocks = new Map<number, BatteryBlock>()
+  const projections = new Map<RangeKey, { end: number; energy: BatteryEnergy }>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
   let earliest = Infinity
@@ -209,6 +199,9 @@ export function createHistory(timeZone: string) {
   const charts = new Map<number, Map<number, Bucket>>()
 
   function record(rows: Reading[]) {
+    // A backfill can change the average without moving the window.
+    if (rows.length) projections.clear()
+
     for (const row of rows) {
       const second = floor(row.at, 1000)
       const existing = frames.get(second)
@@ -292,12 +285,12 @@ export function createHistory(timeZone: string) {
     return { at: nearest.at, solar, home, battery, grid, soc }
   }
 
-  function archive(entries: ArchivedBlock[]) {
-    for (const entry of entries) closed.set(entry.chart.at, entry)
+  function archive(buckets: Bucket[]) {
+    for (const bucket of buckets) closed.set(bucket.at, bucket)
   }
 
   function completedBatteryBlock(at: number) {
-    const cached = closed.get(at)?.battery ?? batteryBlocks.get(at)
+    const cached = batteryBlocks.get(at)
     if (cached) return cached
     if (at + block <= earliest) return
 
@@ -307,14 +300,18 @@ export function createHistory(timeZone: string) {
     return result
   }
 
-  function batteryEnergy(start: number, end: number, edge?: Reading[]): BatteryEnergy {
+  function batteryEnergy(end: number, key: RangeKey): BatteryEnergy {
+    const window = predictionRange(key)
+    const cached = projections.get(window)
+    if (cached?.end === end) return cached.energy
+
     // The first block is usually partial. Include the preceding observation
     // so a trapezoid crossing the window boundary can be clipped exactly.
+    const start = end - rangeSpec(window).windowMs
     const first = floor(start, block)
     const total = emptyBatteryBlock()
-    const leading = edge ?? range(first - maxGap, first + block - 1)
-    for (const row of leading) {
-      if (row.at < first + block) addBatterySample(total, row, start)
+    for (const row of range(first - maxGap, first + block - 1)) {
+      addBatterySample(total, row, start)
     }
 
     // Reuse complete blocks regardless of chart resolution. Joining the
@@ -327,7 +324,10 @@ export function createHistory(timeZone: string) {
 
     // Include the observation at the rolling end, never extrapolate past it.
     for (const row of range(last, end)) addBatterySample(total, row, start)
-    return { wattHours: total.wattHours, coveredMs: total.coveredMs }
+
+    const energy = { wattHours: total.wattHours, coveredMs: total.coveredMs }
+    projections.set(window, { end, energy })
+    return energy
   }
 
   function expire(now: number) {
@@ -365,7 +365,7 @@ export function createHistory(timeZone: string) {
     charts.set(width, cache)
 
     function segment(at: number) {
-      const archived = width === block ? closed.get(at)?.chart : undefined
+      const archived = width === block ? closed.get(at) : undefined
       const known = archived ?? cache.get(at)
       if (known) return known
 
@@ -389,12 +389,12 @@ export function createHistory(timeZone: string) {
     })
   }
 
-  function summary(now: number, key: RangeKey = defaultRange, edge?: Reading[]) {
+  function summary(now: number, key: RangeKey = defaultRange) {
     const end = Number.isFinite(latest) ? Math.min(now, latest) : now
     return {
       history: chart(end, key),
       ...daily(now),
-      batteryEnergy: batteryEnergy(end - rangeSpec(key).windowMs, end, edge),
+      batteryEnergy: batteryEnergy(end, key),
     }
   }
 

@@ -101,42 +101,42 @@ test('a blocked history page neither races live polling nor spawns work per view
   }
 })
 
-test('the shared reader prefetches the next rolling edge and cannot be triggered by viewers', async () => {
+test('long chart loading and a five-minute rollover need no extra prediction queries', async () => {
   vi.mocked(wait).mockResolvedValue(undefined)
-  const width = 48 * 3_600_000
-  const at = 299_500
-  let last = width + at
+  const hour = 3_600_000
+  let last = 48 * hour + 299_500
+  const cutoff = last - 6 * hour
+  const blocked = Promise.withResolvers<Metric[]>()
 
   const battery = (ms: number) => sample(ms).map((row) => ({ ...row, register_address: 190 }))
-  const points = [battery(at - 1_000), battery(at + 2_000), battery(at + 4_000)].flat()
   const live = async () => battery(last)
-  const load = vi.fn(async (from: number, to: number) =>
-    points.filter((row) => row.time.getTime() >= from && row.time.getTime() < to),
-  )
-  const configured = { ...site, battery: { ...site.battery, capacityKwh: 100 } }
-  const source = telemetry(configured, live, load)
+  const load = vi.fn(async (from: number, to: number) => {
+    if (to <= cutoff) return blocked.promise
+    return from <= cutoff ? battery(cutoff + 1000) : []
+  })
+  const source = telemetry(site, live, load)
 
   try {
     await source.poll(last + 50)
-    await vi.waitFor(() => expect(source.summary(last + 50, '2d').historyLoading).toBe(false))
-    const first = source.summary(last + 50, '2d')
-    expect(first.historyLoading).toBe(false)
-    expect(first.batteryEnergy.coveredMs).toBe(4000)
+    await vi.waitFor(() =>
+      expect(source.summary(last + 50, '30d').predictionLoading).toBe(false),
+    )
+    expect(source.summary(last + 50, '30d').historyLoading).toBe(true)
 
+    blocked.resolve([])
+    await vi.waitFor(() => expect(source.summary(last + 50, '30d').historyLoading).toBe(false))
     const calls = load.mock.calls.length
-    for (let i = 0; i < 10; i++) {
-      expect(source.summary(last + 50, '2d').batteryEnergy).toEqual(first.batteryEnergy)
-    }
-    expect(load).toHaveBeenCalledTimes(calls)
+    expect(load.mock.calls.every(([from, to]) => to - from <= 600_000)).toBe(true)
 
     last += 1_000
     await source.poll(last + 50)
-    const next = source.summary(last + 50, '2d')
-    expect(next.historyLoading).toBe(false)
-    // The moving start loses one second, while the live edge gains it.
-    expect(next.batteryEnergy.coveredMs).toBe(4000)
+    for (const range of ['2d', '7d', '14d', '30d'] as const) {
+      expect(source.summary(last + 50, range).batteryEnergy.coveredMs).toBe(1000)
+    }
+    expect(load).toHaveBeenCalledTimes(calls)
   } finally {
     source.stop()
+    blocked.resolve([])
     vi.mocked(wait).mockRestore()
   }
 })

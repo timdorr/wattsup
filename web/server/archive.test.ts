@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,8 +28,8 @@ test('a rolling archive is private to the database and calibrated meter profile'
       backup: false,
     }
     const buckets = compactHour([row, { ...row, at: at + 7000, battery: 200 }], at)
-    expect(buckets[0].battery.coveredMs).toBe(7000)
-    expect(buckets[0].battery.wattHours).toBeCloseTo((-65.125 * 7) / 3600, 10)
+    expect(buckets[0].battery).toBe(200)
+    expect(buckets[0].min.battery).toBe(-330.25)
     await cache.save(at, buckets)
 
     expect(await openArchive(directory, site, 'local').read(at)).toEqual(buckets)
@@ -54,6 +55,45 @@ test('a rolling archive is private to the database and calibrated meter profile'
 
     await cache.trim(at + 31 * 86_400_000)
     expect(await cache.read(at)).toBeUndefined()
+  } finally {
+    await rm(directory, { recursive: true })
+  }
+})
+
+test('a version 3 cache still restores the chart without its old integral', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'history-'))
+  const site = readSite('site.example.json')
+  const cache = openArchive(directory, site, 'local')
+  const at = Date.parse('2026-01-01T00:00:00Z')
+
+  try {
+    await cache.trim(at)
+    const profile = createHash('sha256')
+      .update(
+        JSON.stringify([
+          3,
+          'local',
+          site.solar,
+          site.home,
+          site.battery.register,
+          site.battery.wattsPerUnit,
+          site.battery.meters,
+          site.grid,
+          site.soc,
+        ]),
+      )
+      .digest('hex')
+    const charts = compactHour([], at)
+    const buckets = charts.map((chart) => ({
+      chart,
+      battery: { wattHours: 4500, coveredMs: 300_000 },
+    }))
+
+    await writeFile(
+      join(directory, 'history', at + '.json'),
+      JSON.stringify({ profile, buckets }),
+    )
+    expect(await cache.read(at)).toEqual(charts)
   } finally {
     await rm(directory, { recursive: true })
   }
