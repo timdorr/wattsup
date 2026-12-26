@@ -45,7 +45,11 @@ test('shorter ranges follow a recent switch to charging more quickly', async ({
   feed,
 }) => {
   feed.show('mixed')
+  // The estimate renders on the server before the selector is interactive.
+  const connected = page.waitForResponse(/\/events\?range=1h$/)
   await page.goto('/wattsup')
+  await connected
+
   const estimate = estimateButton(page)
   await expect(estimate).toHaveText('7:30 to full')
 
@@ -127,15 +131,16 @@ for (const width of [1280, 1920]) {
 }
 
 // Both fixtures are four hours from grid charging. Their projected reserves differ.
-for (const [scene, summary, outcome, margin] of [
-  ['evening', '7:09 to 20% · 3:09 left at 11p', 'Runtime at 11 PM', '3h 09m'],
-  ['shortfall', '2:17 to 20% · 1:43 short of 11p', 'Shortfall at 11 PM', '1h 43m'],
+for (const [scene, summary, level, outcome, margin] of [
+  ['evening', '7:09 to 20% · 42% at 11p (3:09 left)', '42%', 'Runtime at 11 PM', '3h 09m'],
+  ['shortfall', '2:17 to 20% · 20% at 11p (1:43 short)', '20%', 'Shortfall at 11 PM', '1h 43m'],
 ]) {
   for (const [width, height] of [
     [1280, 720],
     [1920, 1080],
     [390, 844],
     [360, 800],
+    [320, 760],
   ]) {
     test(`${scene} compared to grid charging at ${width}`, async ({ page, feed }, info) => {
       feed.show(scene)
@@ -177,11 +182,29 @@ for (const [scene, summary, outcome, margin] of [
       await estimate.hover()
       const details = page.getByRole('tooltip')
       await expect(details).toContainText('Grid charging starts')
+      await expect(details).toContainText('Projected battery level')
+      await expect(details.getByText(level, { exact: true })).toBeVisible()
       await expect(details).toContainText(outcome)
       await expect(details).toContainText(margin)
     })
   }
 }
+
+test('the charge projected at the cutoff follows the selected weighted rate', async ({
+  page,
+  feed,
+}) => {
+  feed.show('evening')
+  await page.goto('/wattsup')
+  const estimate = estimateButton(page)
+  await expect(estimate).toContainText('42% at 11p')
+
+  await estimate.hover()
+  await expect(page.getByRole('tooltip')).toContainText('42%')
+  await page.getByLabel('History range').selectOption('5m')
+  await expect(estimate).toContainText('43% at 11p')
+  await expect(page.getByText('70%', { exact: true })).toBeVisible()
+})
 
 test('long charts keep their range but use the same six-hour estimate', async ({
   page,

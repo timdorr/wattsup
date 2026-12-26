@@ -54,9 +54,20 @@ export function compareWithWindow(
 ): BatteryPrediction {
   // Current direction gates this comparison only. Never replace the historical rate.
   if (prediction.state !== 'discharging' || startsAt === null) return prediction
-  if (!reading || reading.battery === null || reading.battery <= 0) return prediction
+  if (reading?.soc == null || reading.battery === null || reading.battery <= 0) {
+    return prediction
+  }
 
   const measuredAt = reading.socAt ?? reading.at
-  const marginHours = prediction.hoursRemaining - (startsAt - measuredAt) / hour
-  return { ...prediction, gridCharge: { startsAt, marginHours } }
+  if (startsAt <= measuredAt) return prediction
+
+  const { hoursRemaining, targetSoc } = prediction
+  const marginHours = hoursRemaining - (startsAt - measuredAt) / hour
+
+  // At the same discharge rate, usable charge and runtime fall in proportion.
+  // Assume discharge stops at reserve. The time margin can still be negative.
+  const fractionLeft = marginHours > 0 ? marginHours / hoursRemaining : 0
+  const projectedSoc = targetSoc + (reading.soc - targetSoc) * fractionLeft
+
+  return { ...prediction, gridCharge: { startsAt, marginHours, projectedSoc } }
 }

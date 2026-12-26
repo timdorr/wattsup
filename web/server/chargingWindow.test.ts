@@ -4,6 +4,7 @@ import type { BatteryPrediction } from '../model.ts'
 import { fixture } from '../tests/fixtures.ts'
 
 import { chargingWindow, compareWithWindow } from './chargingWindow.ts'
+import { predictBattery } from './prediction.ts'
 import { parseSite, readSite } from './site.ts'
 
 const zone = 'America/New_York'
@@ -65,6 +66,28 @@ test.each([-0.001, 0, 2])(
   },
 )
 
+test('projects total SOC from the measured percentage and weighted discharge power', () => {
+  const { battery } = readSite('site.example.json')
+  const row = { ...fixture('evening').reading!, soc: 70.5, socAt: at, at: at + 3000 }
+  const hour = 3_600_000
+  const energy = { weightedPowerW: 9600, coveredMs: hour }
+  const prediction = predictBattery({ ...battery, capacityKwh: 153.6 }, row.soc, energy, hour)
+
+  // Four hours at 9.6 kW consumes 38.4 kWh, or 25 percentage points.
+  expect(compareWithWindow(prediction, row, cutoff)).toMatchObject({
+    gridCharge: { projectedSoc: expect.closeTo(45.5, 8) },
+  })
+})
+
+test('the projected percentage stops at the configured reserve and preserves a shortfall', () => {
+  const row = { ...fixture('evening').reading!, soc: 55 }
+  const prediction = { ...estimate, targetSoc: 25, hoursRemaining: 3 }
+
+  expect(compareWithWindow(prediction, row, cutoff)).toMatchObject({
+    gridCharge: { projectedSoc: 25, marginHours: -1 },
+  })
+})
+
 test('only a present discharge and a net discharge estimate can display a comparison', () => {
   const row = fixture('evening').reading!
   for (const battery of [-12000, -1, 0, null]) {
@@ -74,6 +97,8 @@ test('only a present discharge and a net discharge estimate can display a compar
     const prediction = { ...estimate, state }
     expect(compareWithWindow(prediction, row, cutoff)).toBe(prediction)
   }
+  expect(compareWithWindow(estimate, { ...row, soc: null }, cutoff)).toBe(estimate)
+  expect(compareWithWindow(estimate, row, at)).toBe(estimate)
   expect(compareWithWindow(estimate, row, null)).toBe(estimate)
   expect(compareWithWindow(estimate, null, cutoff)).toBe(estimate)
 })

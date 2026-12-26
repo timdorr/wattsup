@@ -29,22 +29,22 @@ function windowEstimate(
 ) {
   if (!schedule || schedule.startsAt <= now) return null
 
-  // The server already subtracted the time until the window opens.
-  // Recomputing from the browser clock would move the estimate between samples.
-  const { startsAt, marginHours } = schedule
+  // Both projections use the same SOC measurement and unrounded discharge rate.
+  const { startsAt, marginHours, projectedSoc } = schedule
   const enough = marginHours >= 0
   const hours = Math.abs(marginHours)
   const time = clock.format(startsAt).replace(':00', '')
   const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
-  const relation = enough ? 'left at' : 'short of'
+  const level = Math.round(projectedSoc) + '%'
   const duration = hours === 0 ? '0:00' : formatCountdown(hours)
   const detail = hours === 0 ? '0m' : formatDuration(hours)
 
   return {
     enough,
     time,
-    label: `${duration} ${relation} ${shortTime}`,
-    description: `${detail} ${relation} ${time}`,
+    level,
+    label: `${level} at ${shortTime} (${duration} ${enough ? 'left' : 'short'})`,
+    description: `${level} at ${time}. ${detail} ${enough ? 'left above reserve' : 'short of grid charging'}`,
     detail,
   }
 }
@@ -166,6 +166,11 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
               </div>
 
               <div className="flex justify-between">
+                <dt>Projected battery level</dt>
+                <dd className="font-bold text-ink">{comparison.level}</dd>
+              </div>
+
+              <div className="flex justify-between">
                 <dt>
                   {comparison.enough ? 'Runtime' : 'Shortfall'} at {comparison.time}
                 </dt>
@@ -182,7 +187,8 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
 export function Prediction({ prediction, range, clock, now, sidebar }: Props) {
   return (
     <div
-      className={`h-42 text-caption narrow:h-88 max-[350px]:text-scale ${sidebar ? 'w-full' : ''}`}
+      className={`h-42 text-caption narrow:h-88 max-[350px]:text-scale
+        max-[380px]:relative max-[380px]:order-last max-[380px]:w-full ${sidebar ? 'w-full' : ''}`}
     >
       {'hoursRemaining' in prediction ? (
         <Estimate

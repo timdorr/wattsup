@@ -227,6 +227,12 @@ discharge continues without charging. A negative difference tells how early the
 battery would reach reserve. Reaching reserve exactly at the start counts as making
 the cutoff with zero time to spare.
 
+The projected percentage includes the configured reserve. With constant discharge,
+the fraction of runtime left is also the fraction of usable charge left. The
+dashboard adds that share of the charge above reserve to the reserve percentage.
+If runtime runs out before the window opens, the projection stops at the reserve
+and still reports the shortfall. Only the displayed percentage is rounded.
+
 For the example schedule, this comparison runs from 7 AM until 11 PM. Both the current
 battery reading and the average must indicate discharge. Charging from any source, idle
 flow, stale data and an active charging window hide the comparison. The estimate says

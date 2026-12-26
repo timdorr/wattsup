@@ -85,14 +85,15 @@ latest five minutes carry about half the weight when readings are continuous.
 Longer views react more gradually. The [forecast window](measurements.md#how-the-estimate-works)
 stops at six hours while the charts show the full selection.
 
-With a [grid charging window](measurements.md#grid-charging-window), the second
-duration projects how much runtime above reserve will remain when grid charging
-becomes available. At 10:30 PM, `2:45 to 20% · 2:15 left at 11p` means the battery
-could run for another 2 hours and 15 minutes after 11 PM at the same average
-discharge rate, assuming charging has not started.
+With a [grid charging window](measurements.md#grid-charging-window), the estimate
+also shows the projected battery percentage and runtime above reserve when the
+window opens. For example, `7:09 to 20% · 42% at 11p (3:09 left)` means that at
+11 PM the battery should still have 42% charge, enough for another 3 hours and
+9 minutes before reaching 20% at the same discharge rate.
 
 A green check means the battery should reach the window. A coral warning such as
-`0:15 short of 11p` means it could hit reserve 15 minutes early. This comparison
+`20% at 11p (1:43 short)` means the battery could reach reserve 1 hour and 43
+minutes early. The forecast assumes it then stays at reserve. The comparison
 only appears while discharging outside the charging window with a usable estimate.
 
 ## Inspect a chart

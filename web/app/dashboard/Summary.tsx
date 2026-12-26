@@ -78,7 +78,7 @@ export function BatteryLevel({
 
         <span
           className={`font-number font-bold tracking-tight transition-colors duration-300
-            motion-reduce:transition-none narrow:ml-auto
+            motion-reduce:transition-none narrow:ml-auto max-[380px]:order-1
             ${sidebar ? 'ml-auto text-percent' : 'text-level'}
             ${unavailable ? 'text-muted' : chargeColor(soc, thresholds)}`}
         >
@@ -88,7 +88,7 @@ export function BatteryLevel({
 
         {prediction && (
           <div
-            className={`relative flex items-center justify-between gap-36 narrow:w-full narrow:gap-8
+            className={`relative flex items-center justify-between gap-36 narrow:w-full narrow:gap-8 max-[380px]:contents
             ${sidebar ? 'w-full' : 'ml-auto'}`}
           >
             <Prediction
