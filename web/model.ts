@@ -13,6 +13,7 @@ export interface Values {
 export interface Reading extends Values {
   at: number
   gridAt?: number | null
+  socAt?: number | null
   utility: 'up' | 'down' | 'isolated' | 'conflict' | null
   backup: boolean
 }
@@ -40,6 +41,21 @@ export interface Today {
   incomplete: boolean
 }
 
+export interface BatteryEnergy {
+  wattHours: number
+  coveredMs: number
+}
+
+export type BatteryPrediction =
+  | { state: 'holding' | 'full' | 'reserve' | 'unavailable' }
+  | {
+      state: 'charging' | 'discharging'
+      averagePowerKw: number
+      remainingKwh: number
+      hoursRemaining: number
+      targetSoc: number
+    }
+
 export interface Grid {
   evidence: 'verified' | 'inferred' | 'unknown'
   state: 'up' | 'down' | 'unknown'
@@ -53,6 +69,7 @@ export interface Grid {
 
 export interface Snapshot {
   reading: Reading | null
+  prediction: BatteryPrediction | null
   grid: Grid
   range: RangeKey
   historyLoading: boolean

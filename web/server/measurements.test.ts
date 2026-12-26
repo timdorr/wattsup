@@ -43,10 +43,22 @@ describe('site measurements', () => {
       grid: 0,
       gridAt: 2050,
       soc: 65,
+      socAt: 2300,
       utility: null,
       backup: false,
     })
     expect(rows).toEqual(raw)
+  })
+
+  test('keeps fractional battery watts and the actual charge timestamp', () => {
+    const profile = structuredClone(site)
+    profile.battery.wattsPerUnit = 0.125
+    const rows = samples()
+    rows.find((row) => row.register_address === 190)!.value = -101
+    const next = sweep(1, 2900).filter((row) => row.register_address === 186)
+
+    const last = readings(profile, [...rows, ...next], 0).at(-1)
+    expect(last).toMatchObject({ at: 3000, socAt: 2300, battery: -50.125 })
   })
 
   test('a newer PV frame cannot make the previous grid observation new', () => {

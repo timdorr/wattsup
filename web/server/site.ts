@@ -31,10 +31,29 @@ const input = v.strictObject({
   registers: v.pipe(v.array(id), v.nonEmpty(), v.check(distinct, 'Repeated PV register')),
 })
 
+const positiveKwh = v.pipe(v.number(), v.finite(), v.gtValue(0))
+const socLimit = v.pipe(v.number(), v.minValue(0), v.maxValue(100))
+
 const bank = v.strictObject({
   devices,
-  usableKwh: v.optional(v.pipe(v.number(), v.finite(), v.gtValue(0))),
+  usableKwh: v.optional(positiveKwh),
 })
+
+// Bank usable energy weights the SOC measurement. Predictions use the
+// full system capacity so the configured reserve is applied only once.
+const battery = v.pipe(
+  v.strictObject({
+    ...meter.entries,
+    capacityKwh: v.optional(positiveKwh),
+    minimumSoc: v.optional(socLimit, 20),
+    maximumSoc: v.optional(socLimit, 100),
+    deadbandW: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0)), 100),
+  }),
+  v.check(
+    ({ minimumSoc, maximumSoc }) => minimumSoc < maximumSoc,
+    'minimumSoc must be less than maximumSoc',
+  ),
+)
 
 function increasing(limits: number[]) {
   return limits.every((value, i) => i === 0 || value > limits[i - 1])
@@ -84,7 +103,7 @@ const profile = v.strictObject({
   }),
   home: meter,
   grid: meter,
-  battery: meter,
+  battery,
   soc: v.strictObject({
     register: id,
     banks: v.pipe(

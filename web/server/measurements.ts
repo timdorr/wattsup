@@ -53,6 +53,7 @@ function aggregate(
 ): Reading | null {
   let at = -Infinity
   let gridAt: number | null = null
+  let socAt: number | null = null
   let hasPowerInput = false
 
   function total(name: keyof Groups) {
@@ -79,7 +80,10 @@ function aggregate(
         continue
       }
 
-      if (name !== 'soc') hasPowerInput = true
+      // An aggregate percentage is only as fresh as its oldest bank.
+      if (name === 'soc') socAt = Math.min(socAt ?? Infinity, newest.time.getTime())
+      else hasPowerInput = true
+
       sum += newest.value * factor
       measured = Math.max(measured, newest.time.getTime())
     }
@@ -90,7 +94,11 @@ function aggregate(
     // grid observation. It must never advance a connectivity confirmation.
     if (name === 'grid') gridAt = measured
     at = Math.max(at, measured)
-    return name === 'soc' ? sum : Math.round(sum)
+
+    // Keep fractional calibrated battery watts through integration. The
+    // widget API rounds magnitudes independently of the history.
+    if (name === 'soc' || name === 'battery') return sum
+    return Math.round(sum)
   }
 
   const solar = total('solar')
@@ -103,7 +111,18 @@ function aggregate(
 
   // These seven registers have no independent utility or backup status.
   // Only the incident evaluator may infer connectivity from sustained exchange.
-  return { at, solar, home, battery, grid, gridAt, soc, utility: null, backup: false }
+  return {
+    at,
+    solar,
+    home,
+    battery,
+    grid,
+    gridAt,
+    soc,
+    socAt: soc === null ? null : socAt,
+    utility: null,
+    backup: false,
+  }
 }
 
 // Rows must be ordered by measurement time, including the skew window before

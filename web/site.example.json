@@ -16,6 +16,14 @@
   },
   "home": { "register": 178, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
   "grid": { "register": 169, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
-  "battery": { "register": 190, "wattsPerUnit": 1, "meters": [[1], [2], [3], [4]] },
+  "battery": {
+    "register": 190,
+    "wattsPerUnit": 1,
+    "meters": [[1], [2], [3], [4]],
+    "capacityKwh": 153.6,
+    "minimumSoc": 20,
+    "maximumSoc": 100,
+    "deadbandW": 100
+  },
   "soc": { "register": 184, "banks": [{ "devices": [1, 2, 3, 4] }] }
 }
