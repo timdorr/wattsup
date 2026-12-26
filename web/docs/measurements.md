@@ -40,7 +40,7 @@ PV and battery channels diverged even when the percentages agreed within one poi
 one logical percentage signal. Physical bank wiring still needs separate confirmation.
 
 None of these registers measures utility presence directly. The optional
-[`exchange` setting](alerts.md#when-the-dashboard-says-online) allows sustained utility
+[`exchange` setting](alerts.md#when-the-dashboard-says-online) allows utility meter
 exchange to establish connectivity. A grid-loss detector requires
 a separately validated read-only signal. Adding an unverified register to the collector can lose
 an entire device sweep on a single failed read.

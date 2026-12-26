@@ -110,7 +110,7 @@ function aggregate(
   if (!hasPowerInput || !Number.isFinite(at)) return null
 
   // These seven registers have no independent utility or backup status.
-  // Only the incident evaluator may infer connectivity from sustained exchange.
+  // Only the incident evaluator may infer connectivity from exchange.
   return {
     at,
     solar,

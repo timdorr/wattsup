@@ -44,7 +44,7 @@ restoration.
   exchange is compatible with this state. A down indication must remain valid for
   `LOSS_MS` to confirm an outage. The existing outage stays open during the
   `RESTORE_MS` confirmation period.
-- **Inferred** means sustained import or export at a known utility meter. This
+- **Inferred** means import or export at a known utility meter. This
   indicates connectivity at the time of exchange. It cannot establish continuity
   of service through a later period of zero exchange.
 - **Unknown** means there is insufficient evidence. Intentional isolation, conflicting
@@ -66,8 +66,15 @@ add this top-level setting. An empty object uses the same defaults.
 }
 ```
 
-The site total must reach `minimumW` in absolute watts and stay in the same
-direction for `confirmMs`. A new observation of another measurement never
+At service startup, the first fresh, valid meter reading immediately shows Online
+if the site total is nonzero in either direction, even below `minimumW`. A quick
+restart can use the same still-fresh reading without extending its lifetime.
+A first reading of zero leaves the grid unknown. This one-time inference can
+pick up meter noise, so it expires under the same rules as other inferences.
+Opening another tab, reconnecting or changing the range never restarts it.
+
+After that first reading, the site total must reach `minimumW` in absolute watts
+and stay in the same direction for `confirmMs`. An update from another measurement never
 counts as a new grid reading. Missing, reversed or quieter flow breaks a
 candidate run, as does a gap longer than the 2.5-second alignment window.
 The example threshold is ten increments at the calibrated 10 W resolution.
@@ -76,7 +83,7 @@ Treat it as a starting noise guard and check your own meter's residuals.
 After confirmation, a fresh meter can return to zero or change direction.
 Only a sustained run refreshes the hold. Online expires after `holdMs` from
 the last qualifying meter timestamp, or when meter data exceeds `STALE_MS`,
-whichever comes first. Inference starts over after restart.
+whichever comes first. A telemetry gap does not grant another startup inference.
 
 ### Utility signal
 

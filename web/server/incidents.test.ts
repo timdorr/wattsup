@@ -89,10 +89,60 @@ test('only a configured utility meter can imply a connection', () => {
   expect(flow(11, null, 'up').state).toBe('up')
 })
 
+test.each([1, -1, 100, -5000])(
+  'the first fresh %i W starts Online without an alert',
+  (watts) => {
+    start(undefined, exchange)
+    expect(flow(0, null).state).toBe('unknown')
+    expect(flow(1, watts)).toMatchObject({ state: 'up', evidence: 'inferred', since: null })
+
+    for (let i = 2; i <= 91; i++) flow(i, 0)
+    expect(monitor.status(at(91)).state).toBe('up')
+    expect(flow(92, watts).state).toBe('unknown')
+    expect(messages).toEqual([])
+  },
+)
+
+test('a quick restart can reuse a fresh meter reading without extending its age', () => {
+  start(undefined, exchange)
+  flow(0, -10)
+  start(undefined, exchange)
+  expect(monitor.status(at(1)).state).toBe('unknown')
+
+  monitor.observe({ ...sample(0, null), grid: -10 }, at(1))
+  expect(monitor.status(at(1))).toMatchObject({ state: 'up', evidence: 'inferred' })
+  expect(monitor.status(at(9)).state).toBe('unknown')
+  expect(messages).toEqual([])
+})
+
+test('startup rejects old, future and invalid meter observations', () => {
+  start(undefined, exchange)
+  monitor.observe({ ...sample(0, null), grid: 10 }, at(10))
+
+  for (const [i, gridAt] of [null, at(0), at(30), NaN].entries()) {
+    monitor.observe({ ...sample(10 + i, null), grid: 10, gridAt }, at(10 + i))
+    expect(monitor.status(at(10 + i)).state).toBe('unknown')
+  }
+  expect(flow(14, NaN).state).toBe('unknown')
+  expect(flow(15, 0).state).toBe('unknown')
+  expect(flow(16, 10).state).toBe('unknown')
+})
+
+test.each(['isolated', 'conflict', 'down'] as const)(
+  'startup flow cannot override a %s indication',
+  (signal) => {
+    start(undefined, exchange)
+    expect(flow(0, 10, signal).state).toBe('unknown')
+    expect(flow(1, 10).state).toBe('unknown')
+    expect(messages).toEqual([])
+  },
+)
+
 test.each([100, -100])(
   'sustained %i watts confirms and ages out on a balanced grid',
   (watts) => {
     start(undefined, exchange)
+    expect(flow(-1, 0).state).toBe('unknown')
 
     for (let i = 0; i < 3; i++) expect(flow(i, watts).state).toBe('unknown')
     expect(flow(3, watts)).toMatchObject({ state: 'up', evidence: 'inferred' })
@@ -105,6 +155,7 @@ test.each([100, -100])(
 
 test('noise, changes of direction and missing data restart pending confirmation', () => {
   start(undefined, exchange)
+  expect(flow(-1, 0).state).toBe('unknown')
   const readings = [99, -99, 99, -99, 100, 500, -500, -100, null, -500, -500, -500]
   readings.forEach((watts, i) => expect(flow(i, watts).state).toBe('unknown'))
   expect(flow(12, -500).state).toBe('up')
@@ -116,6 +167,7 @@ test('noise, changes of direction and missing data restart pending confirmation'
 
 test('new non-meter observations cannot confirm or indefinitely retain an inference', () => {
   start(undefined, exchange)
+  expect(flow(-1, 0).state).toBe('unknown')
   for (let i = 0; i <= 4; i++) {
     monitor.observe({ ...sample(i, null), grid: 3000, gridAt: at(0) }, at(i))
   }

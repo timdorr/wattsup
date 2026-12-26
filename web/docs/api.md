@@ -40,7 +40,7 @@ A complete synthetic reading looks like this.
   `discharging` or `idle`. `grid_direction` is `importing`, `exporting` or `idle`. Zero
   power is a reading. Battery charge is a percentage.
 - `grid_state` is `up`, `down` or `unknown`. Both verified presence and
-  [sustained exchange at a configured utility meter](alerts.md#when-the-dashboard-says-online)
+  [inference from exchange at a configured utility meter](alerts.md#when-the-dashboard-says-online)
   can produce `up`. Only confirmed utility loss produces `down`. `grid_outage_since` is UTC, or null outside a
   confirmed outage. It survives an unknown interval until restoration is confirmed.
 

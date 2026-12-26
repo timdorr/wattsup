@@ -19,7 +19,8 @@ function setup(loading = false, chartLoading = loading) {
   vi.useFakeTimers({ now: reading.at })
   const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
   const settings = { site: 'Test', timeZone: 'UTC', staleMs: 8000, stateDirectory }
-  const monitor = createMonitor(settings)
+  const site = readSite('site.example.json')
+  const monitor = createMonitor({ ...settings, exchange: site.exchange })
   const source = {
     poll,
     observation: () => null,
@@ -37,7 +38,6 @@ function setup(loading = false, chartLoading = loading) {
     close: async () => {},
   }
 
-  const site = readSite('site.example.json')
   site.battery.capacityKwh = 153.6
   const sampler = startSampler(source, monitor, site, settings.staleMs)
   return { sampler, stateDirectory }
@@ -78,6 +78,24 @@ test('zero viewers, a blocked query, failures, old results and sustained recover
     await vi.advanceTimersByTimeAsync(11000)
     expect(sampler.snapshot().grid.unavailableSince).toBeNull()
     expect(info).toHaveBeenCalledTimes(3)
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('small startup exports appear online immediately for API and dashboard', async () => {
+  poll.mockResolvedValue([{ ...reading, utility: null, grid: -10 }])
+  const { sampler, stateDirectory } = setup()
+
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sampler.snapshot().grid).toMatchObject({ state: 'up', evidence: 'inferred' })
+    expect(status(sampler.snapshot())).toMatchObject({
+      grid_state: 'up',
+      grid_direction: 'exporting',
+      grid_w: 10,
+    })
   } finally {
     await sampler.close()
     rmSync(stateDirectory, { recursive: true })

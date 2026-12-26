@@ -55,8 +55,8 @@ function duration(ms: number) {
   return minutes === 1 ? '1 minute' : `${minutes} minutes`
 }
 
-// A positive-only fallback for a verified utility meter. This intentionally
-// has no incident or delivery state and starts unconfirmed after a restart.
+// A positive-only fallback for a verified utility meter. Its evidence is
+// local to this process and can never open or resolve an outage.
 function exchangeEvidence({ exchange, staleMs }: Options) {
   let lastMeter = -Infinity
   let confirmed = -Infinity
@@ -70,7 +70,15 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
 
   function observe(reading: Reading, now: number) {
     const at = reading.gridAt === undefined ? reading.at : reading.gridAt
-    if (!exchange || reading.grid === null || at === null || at > now || now - at > staleMs) {
+    if (
+      !exchange ||
+      reading.grid === null ||
+      !Number.isFinite(reading.grid) ||
+      at === null ||
+      !Number.isFinite(at) ||
+      at > now ||
+      now - at > staleMs
+    ) {
       direction = 0
       return false
     }
@@ -80,8 +88,13 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
 
     // Two isolated spikes on opposite sides of a missed sweep are not
     // sustained flow. A longer gap invalidates a prior confirmation too.
+    const first = lastMeter === -Infinity
     if (at - lastMeter > staleMs) reset()
     else if (at - lastMeter > skewMs) direction = 0
+
+    // Start Online on the first fresh nonzero meter sample, even below
+    // the noise threshold. A gap or an expired hold never re-arms this.
+    if (first && reading.grid !== 0) confirmed = at
     lastMeter = at
 
     // A polarity reversal, a missing meter or a quiet observation breaks
@@ -177,12 +190,17 @@ export function createMonitor(options: Options) {
     recoveringFrom = null
   }
 
-  function checkGrid(reading: Reading, now: number) {
+  function observeMeter(reading: Reading, now: number) {
     const flowing = exchange.observe(reading, now)
+    if (reading.utility || reading.backup || state.outage) exchange.reset()
+
+    return flowing
+  }
+
+  function checkGrid(reading: Reading, now: number) {
+    const flowing = observeMeter(reading, now)
     const signal = reading.utility
     const outage = state.outage
-    if (signal || reading.backup || outage) exchange.reset()
-
     const conflict = (signal === 'down' && flowing) || (signal === 'up' && reading.backup)
     const verified = !conflict && (signal === 'up' || signal === 'down') ? signal : null
     if (utility !== verified) {
@@ -240,6 +258,10 @@ export function createMonitor(options: Options) {
     const previous = state.lastGood
     const fresh = reading && reading.at <= now && now - reading.at <= staleMs
     const next = fresh && (previous === null || reading.at > previous) ? reading : null
+
+    // A quick restart can return the exact last sample. It can initialize
+    // the display, but must never advance an incident or recovery clock.
+    if (awaitingSource && fresh && reading.at === previous) observeMeter(reading, now)
 
     // Don't report a stale pre-restart reading while the initial query is still running.
     const resumed = awaitingSource && (next !== null || now - firstPoll >= staleMs)
