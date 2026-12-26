@@ -1,0 +1,30 @@
+{
+  "timeZone": "UTC",
+  "exchange": { "minimumW": 100, "confirmMs": 3000, "holdMs": 90000 },
+  "thresholds": {
+    "homeW": [10000, 17500, 25000],
+    "socPct": [20, 50]
+  },
+  "solar": {
+    "wattsPerUnit": 1,
+    "inputs": [
+      { "device": 1, "registers": [186, 187, 188] },
+      { "device": 2, "registers": [186, 187, 188] },
+      { "device": 3, "registers": [186, 187, 188] },
+      { "device": 4, "registers": [186, 187, 188] }
+    ]
+  },
+  "home": { "register": 178, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
+  "grid": { "register": 169, "wattsPerUnit": 10, "meters": [[1], [2], [3], [4]] },
+  "battery": {
+    "register": 190,
+    "wattsPerUnit": 1,
+    "meters": [[1], [2], [3], [4]],
+    "capacityKwh": 153.6,
+    "minimumSoc": 20,
+    "maximumSoc": 100,
+    "deadbandW": 100,
+    "gridCharging": { "startHour": 23, "endHour": 7 }
+  },
+  "soc": { "register": 184, "banks": [{ "devices": [1, 2, 3, 4] }] }
+}

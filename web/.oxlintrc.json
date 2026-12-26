@@ -1,0 +1,4 @@
+{
+  "plugins": ["typescript", "react"],
+  "ignorePatterns": ["dist/**", "waypoint.d.ts", "test-results/**", "playwright-report/**"]
+}

@@ -1,0 +1,33 @@
+[Unit]
+Description=WattsUp dashboard and monitoring
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=wattsup-web
+Group=wattsup-web
+WorkingDirectory=/opt/wattsup-web/current
+ExecStart=/opt/wattsup-web/current/node start.server.ts
+EnvironmentFile=/etc/wattsup-web/environment
+Environment=NODE_ENV=production
+StateDirectory=wattsup-web
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "printWidth": 96,
+  "ignorePatterns": [
+    "waypoint.d.ts",
+    "pnpm-lock.yaml",
+    "dist/**",
+    "test-results/**",
+    "playwright-report/**"
+  ]
+}
