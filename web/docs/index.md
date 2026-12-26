@@ -84,8 +84,12 @@ keys to move, Home or End to jump to an endpoint and Escape to dismiss.
 
 On the one-hour and three-hour views, pausing briefly snaps to the nearest normalized
 observation within 2.5 seconds. If a measurement is missing, **≈** marks an estimate
-from the line at the cursor. A dash means there is no line to sample. When moving
-quickly or browsing longer windows, the tooltip identifies the bucket and shows the
+from the line at the cursor. Lines connect across gaps in an individual signal
+throughout the selected range, leaving longer site-wide interruptions blank.
+The battery trend smooths whole-percentage steps. Its dot tracks the curve while
+the tooltip keeps the measured percentage. A dash means there is no line to sample.
+
+When moving quickly or browsing longer windows, the tooltip identifies the bucket and shows the
 last available value for each series. Those values can come from different measurements
 within that interval. The [curves and sparklines](measurements.md#chart-presentation)
 are for display only.
@@ -108,6 +112,10 @@ These captures use synthetic readings and a regional map centered on Lisbon.
 | Grid outage         | [Last hour](screenshots/outage-1920.png)          | [Last 24 hours](screenshots/outage-430-24h.png)   |
 | Data unavailable    | [Last hour](screenshots/failure-1920.png)         | [Last 30 days](screenshots/failure-360-30d.png)   |
 | Solar dip           | [Last 12 hours](screenshots/dip-1024-12h.png)     | [Landscape](screenshots/dip-844-2d.png)           |
+
+Compare [partial coverage](screenshots/partial-history.png) with
+[a site-wide interruption](screenshots/interrupted-history.png). Both examples use
+whole-percentage battery readings.
 
 See the [estimate details](screenshots/estimate-details-1280.png). Compare [heavy charging](screenshots/charge-1920.png) with
 [heavy discharge](screenshots/discharge-1920.png).

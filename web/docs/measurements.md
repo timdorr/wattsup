@@ -226,14 +226,29 @@ count in the mean. Missing intervals break the path. There are up to 300 points 
 on a 25-hour day. The sampler reuses each daily subtotal's readings and sends changed
 points over the same stream. A new local day replaces the previous set.
 
-The three history charts use monotone cubic curves through the measured representatives.
-A faint mark shows each bucket's minimum and maximum. Their order is unknown, so the curve
-does not invent a sequence between them. Set the optional top-level `chartGapMs` to an
-integer between 1 and 60000 to control the bridge between valid buckets. The default is
-15000 ms of missing buckets, capped at two bucket widths. Longer breaks remain empty.
-The tooltip uses the same curve for a missing series, marking the result with **≈**.
-It never extrapolates beyond a line or replaces a real zero. This display fallback
-leaves current readings, energy, the API and incidents unchanged.
+All three history charts use the same site coverage. If any measurement is available,
+even zero watts or only battery percentage, a missing series connects its nearest
+valid points across the selected window. The interval can span nearly the full
+30 days. A long interpolated segment describes a trend between known endpoints.
+There is no way to recover unobserved variation inside it.
+
+When every measurement is missing, the optional top-level `chartGapMs` controls
+how much collection jitter to bridge. It accepts integer milliseconds from 1 to
+60000, defaults to 15000 and is capped at two bucket widths. Longer site-wide
+interruptions break all five lines and their fills. No curve extends past its
+first or last observation.
+
+Power lines use monotone cubic interpolation through the measured representatives.
+Faint marks show bucket extremes without assuming their order. The battery level
+trend uses the midpoint of each run of identical percentages to soften the meter's
+one-point steps. Smoothing extends at most five minutes into each plateau, leaving
+long holds flat and keeping the first and last percentages exact. The chart omits
+vertical range marks for one-point steps but retains larger swings.
+
+The inspection dot follows the battery trend while the tooltip gives the actual
+measured percentage when available. Missing values on a curve are marked **≈**.
+These display choices leave stored measurements, current readings, energy,
+battery time predictions, the API and incidents unchanged.
 
 For short windows, the client waits 150 ms after movement before calling
 `GET /observation?range=1h&at=<unix-ms>` under the app prefix. Only `1h` and `3h`
