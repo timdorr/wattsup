@@ -48,7 +48,10 @@ sudo install -m 640 -g wattsup-web /path/to/private/site.json /etc/wattsup-web/s
 
 Prepare the private profile from [site.example.json](../site.example.json) using the
 [measurement guide](measurements.md). Set the IANA time zone, device IDs, input selection,
-calibration and meter groups for the actual installation. The example uses UTC. Remove `exchange` unless you have verified the utility meter.
+calibration and meter groups for the actual installation. The example uses UTC.
+Set [battery capacity and SOC limits](measurements.md#battery-time-estimates) for your
+own system or omit `battery.capacityKwh` to disable estimates. Remove `exchange` unless
+you have verified the utility meter.
 
 Edit `/etc/wattsup-web/environment` with `sudoedit`. The value `DATABASE_URL=local` uses
 the local Unix socket and peer login. For an external database supply its protected
@@ -123,7 +126,7 @@ loopback. The standalone stream is `/events` and the [API](api.md) is `/api/v1/s
 Record `readlink -f /opt/wattsup-web/current`. Build and extract a new directory, then run
 the activation and checks again. Retain the prior release and a private backup of the site
 profile. Restore a compatible profile before rolling back to a release that predates the
-`exchange` and `chartGapMs` options. Rolling back uses the same script.
+`exchange`, `chartGapMs` or battery prediction options. Rolling back uses the same script.
 
 ```sh
 sudo /opt/wattsup-web/releases/PREVIOUS/deploy/activate.sh

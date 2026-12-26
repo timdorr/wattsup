@@ -110,6 +110,83 @@ The cache contains private telemetry. To rebuild after a manual correction to ol
 stop the web service, move just its `history` directory aside, then restart. Preserve
 `incidents.json`.
 
+## Battery time estimates
+
+To enable the estimate, set `capacityKwh` in the existing `battery` meter configuration.
+Use the combined capacity over **0% to 100%** of all independent stacks, counted once.
+Leave it out to hide the feature. Keep the meter's register, sign, scale and groups.
+For example, a 40 kWh installation with a 10% reserve and a 90% charge limit could use
+the following battery section.
+
+```json
+{
+  "battery": {
+    "register": 190,
+    "wattsPerUnit": 1,
+    "meters": [[1], [2]],
+    "capacityKwh": 40,
+    "minimumSoc": 10,
+    "maximumSoc": 90,
+    "deadbandW": 100
+  }
+}
+```
+
+| Field         | Meaning                                                | Default |
+| ------------- | ------------------------------------------------------ | ------- |
+| `capacityKwh` | Full nominal system capacity in kWh, greater than zero | Omitted |
+| `minimumSoc`  | Discharge target in percent                            | 20      |
+| `maximumSoc`  | Charge target in percent                               | 100     |
+| `deadbandW`   | Magnitudes at or below this many watts count as steady | 100     |
+
+Both limits must be between 0 and 100, with the minimum strictly below the maximum.
+The 100 W deadband avoids long projections from small residual flows. Set it to zero
+to treat only exact zero as steady. These settings affect the display only. They never
+change the battery controller, inverter or alert thresholds.
+
+The optional `soc.banks[].usableKwh` values only weight separate percentage signals.
+The application never infers total capacity from those weights. For example, 153.6 kWh
+at 100% with a 20% reserve leaves 122.88 kWh above reserve. Entering that smaller
+number as `capacityKwh` would subtract the reserve twice.
+
+### How the estimate works
+
+The selected rolling window ends at the latest observation. The server uses elapsed time
+between aligned battery power measurements to integrate signed watt-hours by the trapezoidal
+rule. Positive watts discharge the battery and negative watts charge it. A measured zero
+contributes time. A gap longer than 15 seconds contributes neither energy nor time. The
+signed energy divided by covered hours gives average watts. The estimator requires at least
+90% of the selected window and a fresh aggregate SOC. It stays hidden during history
+loading, repair or stale telemetry.
+
+For charging, the energy to the target is `capacityKwh × (maximumSoc − currentSoc) / 100`.
+For discharge, the energy above reserve is `capacityKwh × (currentSoc − minimumSoc) / 100`.
+Dividing by the magnitude of the signed average in kW gives hours remaining. Only the
+display rounds the result. At a limit, the dashboard shows **Fully charged** or **At reserve**
+until the net flow moves away from that limit. Inside the deadband it shows **Holding steady**.
+
+The estimate assumes the observed average continues. Conversion losses, charge taper,
+degradation and changing loads can all change the outcome. Small imbalances across many
+charge and discharge cycles can dominate a long-window average. A long-range projection
+can point in the opposite direction from current power or the observed change in SOC.
+The calculation uses no efficiency correction and never fits a rate to rounded SOC values.
+
+### Reusing history
+
+The disposable archive uses version 3. Each five-minute block stores its signed energy,
+covered milliseconds and first and last valid battery observations. Joining adjacent
+blocks adds the interval between those endpoints once, subject to the same gap limit.
+Backfill invalidates affected blocks. The server clips the first partial interval to the
+window and stops at the last measurement. Chart resolution and curve interpolation
+play no part in the integral.
+
+The sampler reuses recent readings for both ends of short windows. For 2, 7, 14 and
+30 days, the shared history reader fetches the current and next five-minute blocks at
+the start of each window, plus a preceding observation margin. It refreshes these bounded
+pages as the start advances into a new block. Additional viewers and range changes do not
+trigger database scans. Upgrading rebuilds older cache versions automatically. Changing
+the capacity, limits or deadband does not invalidate the archive.
+
 ## Daily energy
 
 Daily kWh uses elapsed time between measured powers, including intervals clipped at local

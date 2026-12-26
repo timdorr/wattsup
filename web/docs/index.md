@@ -23,6 +23,15 @@ Icons and headings keep their category colors. The battery trace changes color w
 signed watts. Read discharge above zero and charging below it. The lavender line shows
 grid exchange.
 
+## Read the battery estimate
+
+When [battery capacity is configured](measurements.md#battery-time-estimates), the line
+under **Battery level** estimates the time to the charge limit or reserve. Hover, focus
+or tap it to see average power, remaining energy and time. The arrow follows the net
+power over your selected range. The large power reading always shows current flow.
+Changing the chart range recalculates the estimate for your browser. Inspecting a past
+point keeps the estimate anchored to the current percentage.
+
 ## Inspect a chart
 
 Hover, tap or drag horizontally on either power plot or the charge trend. The cursor
@@ -42,15 +51,19 @@ are for display only.
 
 These captures use synthetic test fixtures. The deployed application only reads PostgreSQL.
 
-| View             | Desktop or TV                                 | Phone                                             |
-| ---------------- | --------------------------------------------- | ------------------------------------------------- |
-| Last hour        | [Generation](screenshots/normal-1920.png)     | [Daily sparklines](screenshots/normal-390-1h.png) |
-| Chart inspection | [Pointer](screenshots/inspection-1440.png)    | [Touch](screenshots/inspection-390.png)           |
-| Grid outage      | [Last hour](screenshots/outage-1920.png)      | [Last 24 hours](screenshots/outage-430-24h.png)   |
-| Data unavailable | [Last hour](screenshots/failure-1920.png)     | [Last 30 days](screenshots/failure-360-30d.png)   |
-| Solar dip        | [Last 12 hours](screenshots/dip-1024-12h.png) | [Landscape](screenshots/dip-844-2d.png)           |
+| View              | Desktop or TV                                     | Phone                                             |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------- |
+| Last hour         | [Generation](screenshots/normal-1920.png)         | [Daily sparklines](screenshots/normal-390-1h.png) |
+| Average discharge | [Three-hour estimate](screenshots/mixed-1280.png) | [Mixed flow](screenshots/battery-mixed-390.png)   |
+| Holding steady    | [TV](screenshots/holding-1280.png)                | [Phone](screenshots/battery-holding-390.png)      |
+| Fully charged     | [TV](screenshots/full-1280.png)                   | [Phone](screenshots/battery-full-390.png)         |
+| At reserve        | [TV](screenshots/reserve-1280.png)                | [Phone](screenshots/battery-reserve-390.png)      |
+| Chart inspection  | [Pointer](screenshots/inspection-1440.png)        | [Touch](screenshots/inspection-390.png)           |
+| Grid outage       | [Last hour](screenshots/outage-1920.png)          | [Last 24 hours](screenshots/outage-430-24h.png)   |
+| Data unavailable  | [Last hour](screenshots/failure-1920.png)         | [Last 30 days](screenshots/failure-360-30d.png)   |
+| Solar dip         | [Last 12 hours](screenshots/dip-1024-12h.png)     | [Landscape](screenshots/dip-844-2d.png)           |
 
-Compare [heavy charging](screenshots/charge-1920.png) with
+See the [estimate details](screenshots/estimate-details-1280.png). Compare [heavy charging](screenshots/charge-1920.png) with
 [heavy discharge](screenshots/discharge-1920.png).
 
 ## How it works
