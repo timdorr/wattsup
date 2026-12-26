@@ -9,9 +9,9 @@ the map and totals.
 
 The clock shows site-local measurement time while live. During an interruption, it
 shows the current site time and the amber banner gives the age of the last reading.
-A coral banner marks a confirmed outage. A green Online indicator means an independent
-signal or utility meter exchange supports connectivity. See
-[grid evidence and limitations](alerts.md#when-the-dashboard-says-online).
+Grid shows Online during import, export and brief transitions through zero.
+After ten seconds of continuous 0 W readings, a coral banner marks the inferred
+outage. Read the [grid detection rule and limitations](alerts.md#when-the-dashboard-says-online).
 
 ## Satellite map
 

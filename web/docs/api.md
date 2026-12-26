@@ -39,10 +39,12 @@ A complete synthetic reading looks like this.
 - Power is a nonnegative integer magnitude in watts. `battery_direction` is `charging`,
   `discharging` or `idle`. `grid_direction` is `importing`, `exporting` or `idle`. Zero
   power is a reading. Battery charge is a percentage.
-- `grid_state` is `up`, `down` or `unknown`. Both verified presence and
-  [inference from exchange at a configured utility meter](alerts.md#when-the-dashboard-says-online)
-  can produce `up`. Only confirmed utility loss produces `down`. `grid_outage_since` is UTC, or null outside a
-  confirmed outage. It survives an unknown interval until restoration is confirmed.
+- `grid_state` is `up`, `down` or `unknown`. WattsUp
+  [infers outages from grid power](alerts.md#when-the-dashboard-says-online).
+  Brief zero readings can appear as idle while the grid is up. Ten seconds of
+  continuous zero readings confirm an outage by default. While down, grid power
+  and direction are null. `grid_outage_since` gives the first zero's UTC time
+  and survives unknown intervals until nonzero flow confirms restoration.
 
 A stale reading during a previously confirmed outage retains both timestamps.
 

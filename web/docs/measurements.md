@@ -39,11 +39,10 @@ the sum tracked the energy balance while one copy substantially understated load
 PV and battery channels diverged even when the percentages agreed within one point. This supports
 one logical percentage signal. Physical bank wiring still needs separate confirmation.
 
-None of these registers measures utility presence directly. The optional
-[`exchange` setting](alerts.md#when-the-dashboard-says-online) allows utility meter
-exchange to establish connectivity. A grid-loss detector requires
-a separately validated read-only signal. Adding an unverified register to the collector can lose
-an entire device sweep on a single failed read.
+Register 169 measures signed exchange. The [outage rule](alerts.md#when-the-dashboard-says-online)
+checks each fresh, complete site total for exactly zero watts before formatting or
+rounding. It depends on a small continuous flow while connected. No additional
+registers or collector changes are needed.
 
 ## Sampling and history
 

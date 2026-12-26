@@ -51,8 +51,9 @@ Prepare the private profile from [site.example.json](../site.example.json) using
 calibration and meter groups for the actual installation. The example uses UTC.
 Set [battery capacity and SOC limits](measurements.md#battery-time-estimates) for your
 own system or omit `battery.capacityKwh` to disable estimates. Set or remove the optional
-`battery.gridCharging` schedule to match your tariff. Remove `exchange` unless
-you have verified the utility meter.
+`battery.gridCharging` schedule to match your tariff. Check that the
+[zero-watt grid outage rule](alerts.md#when-the-dashboard-says-online)
+fits your installation before enabling Slack delivery.
 
 Optionally configure the [Windy satellite map](index.md#satellite-map). Its configured
 center is visible to every dashboard visitor and is sent to Windy. Use a public
@@ -132,10 +133,11 @@ loopback. The standalone stream is `/events` and the [API](api.md) is `/api/v1/s
 
 Record `readlink -f /opt/wattsup-web/current`. Build and extract a new directory, then run
 the activation and checks again. Retain the prior release and a private backup of the site
-profile. The site schema rejects unknown keys. Before activating an older release,
-restore its compatible profile from backup, especially when rolling back across
-`weather`, `exchange`, `chartGapMs` or battery prediction changes. Rolling back uses
-the same script.
+profile. When upgrading from the previous grid inference rule, remove the obsolete
+top-level `exchange` object from the site JSON. The schema rejects unknown keys.
+The minimum `LOSS_MS` is now 10000, including for older configurations that set
+a shorter window. Restore the previous profile before reactivating the older
+release. Rolling back uses the same script.
 
 ```sh
 sudo /opt/wattsup-web/releases/PREVIOUS/deploy/activate.sh
