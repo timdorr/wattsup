@@ -56,8 +56,14 @@ select the last hour. See [bucket widths and data coverage](measurements.md#roll
 
 The large readings show kW to one decimal place. Below each one, the direction
 and whole watts give the detail, for example **Generating · 19,023 W** under
-**19.0 kW**. Both figures use the same measurement and stay visible for up to
-five seconds per channel. A fresh zero takes effect immediately.
+**19.0 kW**. Both figures keep their last measured value until the next valid
+reading, including a real zero.
+
+After 15 seconds without a new value, the affected numbers dim and an amber clock
+appears beside each affected heading. **Data delayed** names the missing channels.
+If all four stop updating, the banner shows the last reading time and its age.
+**Connection interrupted** indicates the browser lost its stream. Each number
+returns to its usual color when its own measurements resume.
 
 The [colors](colors.md) reflect magnitude and direction. Icons and headings keep
 their category colors. The battery trace changes color with signed watts. Read
@@ -117,6 +123,7 @@ These captures use synthetic readings and a regional map centered on Lisbon.
 | At reserve          | [TV](screenshots/reserve-1280.png)                | [Phone](screenshots/battery-reserve-390.png)      |
 | Chart inspection    | [Pointer](screenshots/inspection-1440.png)        | [Touch](screenshots/inspection-390.png)           |
 | Grid outage         | [Last hour](screenshots/outage-1920.png)          | [Last 24 hours](screenshots/outage-430-24h.png)   |
+| Data delayed        | [Solar and grid](screenshots/partial-1280.png)    | [Phone](screenshots/partial-390.png)              |
 | Data unavailable    | [Last hour](screenshots/failure-1920.png)         | [Last 30 days](screenshots/failure-360-30d.png)   |
 | Solar dip           | [Last 12 hours](screenshots/dip-1024-12h.png)     | [Landscape](screenshots/dip-844-2d.png)           |
 

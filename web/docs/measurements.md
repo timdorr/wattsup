@@ -58,9 +58,16 @@ usable when one inverter falls behind and the sums are unknown.
 The four dashboard power readings age independently. The live query saves the most
 recent valid total for each channel, including a real zero. It uses the latest
 contributing measurement time for that channel. A new reading on a different
-channel cannot refresh it. Each number stays visible for up to five seconds,
-including through a range change or stream interruption. Older readings return
-to N/A. Grid still shows Down or Unknown when appropriate.
+channel cannot refresh it. The last measured kW, whole watts and direction stay
+visible across range changes, missing sweeps and stream interruptions. After
+15 seconds, the dashboard flags that channel as delayed. The warning uses
+measurement age even when updates stop arriving.
+
+After a restart, the normal history load can restore missing display values from
+timestamped readings without another database query. An open tab keeps any newer
+values it already has. N/A means there is no known measurement to show. A confirmed
+grid outage takes priority over retained exchange. Old watts never establish
+grid availability.
 
 This display hold does not fill historical samples or feed the API, predictions or
 incident evaluator. The API retains its separate coherent-frame behavior. When all

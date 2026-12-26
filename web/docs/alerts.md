@@ -10,7 +10,7 @@ All settings are positive integer milliseconds in the service environment.
 
 | Setting          | Default | Effect                                            |
 | ---------------- | ------: | ------------------------------------------------- |
-| `STALE_MS`       |    8000 | Hide old readings and break pending confirmations |
+| `STALE_MS`       |    8000 | Expire API values and break pending confirmations |
 | `LOSS_MS`        |    3000 | Confirm sustained utility absence                 |
 | `RESTORE_MS`     |   10000 | Confirm sustained utility presence after loss     |
 | `UNAVAILABLE_MS` |   30000 | Open after this long without usable site readings |
@@ -27,6 +27,10 @@ usable measurement. That timestamp marks the beginning of the unobserved interva
 Before the first sample, the clock starts on the first poll. A fresh reading can
 repopulate the dashboard while recovery is still being confirmed. The incident
 remains open until the recovery window passes.
+
+The dashboard warns after 15 seconds without a fresh power reading and keeps
+the last known value visible. This display timer is independent of `STALE_MS`
+and `UNAVAILABLE_MS` and never sends a notification.
 
 Missing individual inputs have no dedicated incident. Monitoring recovery does not
 resolve a grid outage. A stale or conflicting utility signal makes grid status
