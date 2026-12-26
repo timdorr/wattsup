@@ -25,7 +25,7 @@ function TouchGuard() {
   return (
     <button
       type="button"
-      className="absolute inset-0 hidden touch-pan-y touch-pinch-zoom place-items-center
+      className="absolute inset-0 hidden touch-pan-y touch-pinch-zoom place-items-start p-24 pt-90
         focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-home
         narrow:pointer-coarse:grid"
       onClick={() => setActive(true)}

@@ -1,10 +1,46 @@
 # WattsUp dashboard
 
 Open `/` on the standalone service or `/wattsup` on the nginx host. The same dashboard
-fits a 16:9 TV, adjusts chart heights on desktop and stacks full-width charts below the
-readings on a phone. The header shows the site's measurement time. An amber warning
-indicates old data or a disconnected browser. A green Online indicator means an independent signal or sustained
-meter exchange supports connectivity. See [grid evidence and limitations](alerts.md#when-the-dashboard-says-online).
+fits a 16:9 TV and adapts to desktop and phone screens. Four live readings sit above
+the charts. With the [Windy map](#satellite-map) enabled, the three plots share the
+same time axis on the left. The map, daily energy totals and measurement clock occupy
+the right column. On phones, the clock moves to the top and the charts stack above
+the map and totals.
+
+The clock shows site-local measurement time while live. During an interruption, it
+shows the current site time and the amber banner gives the age of the last reading.
+A coral banner marks a confirmed outage. A green Online indicator means an independent
+signal or utility meter exchange supports connectivity. See
+[grid evidence and limitations](alerts.md#when-the-dashboard-says-online).
+
+## Satellite map
+
+To opt in, add this top-level property to the private site JSON and restart the web
+service. This example shows the Lisbon region.
+
+```json
+{
+  "weather": { "latitude": 38.7, "longitude": -9.1, "zoom": 9 }
+}
+```
+
+**Anyone who can view the dashboard can see the exact configured coordinates.**
+Funnel makes them public. The browser also sends them to Windy in the iframe URL.
+Use a regional center, such as a nearby city, instead of a home address or precise
+device location. Reducing zoom alone does not hide coordinates.
+
+Latitude accepts −90 to 90 and longitude −180 to 180. Zoom is an integer from 1 to 11
+and defaults to 9. Omit `weather` to make no requests to Windy and put the battery
+graph above Today in the desktop sidebar.
+
+The map uses Windy's satellite overlay and native controls. On a touchscreen phone,
+swipe to scroll past the map or tap to interact. Scroll outside it or touch elsewhere
+to return to page scrolling. Live readings, changes of range and reconnects preserve
+the same map. Windy controls imagery updates independently of WattsUp.
+
+If the browser reports that embedding is blocked, a link opens the map separately.
+Some cross-origin failures can only be displayed by the browser inside the frame.
+Map availability never affects readings or alerts.
 
 ## Choose a range
 
@@ -25,16 +61,16 @@ grid exchange.
 
 ## Read the battery estimate
 
-When [battery capacity is configured](measurements.md#battery-time-estimates), the line
-under **Battery level** estimates the time to the charge limit or reserve. Hover, focus
-or tap it to see the averaging interval, average power, remaining energy and time. The arrow follows net power
-over the last hour, three hours or six hours. Longer charts still show the full selected
-history and use a **6h average** for the estimate. Inspecting a past point leaves the
+When [battery capacity is configured](measurements.md#battery-time-estimates),
+**Battery level** includes the time to the charge limit or reserve. Hover, focus or
+tap the estimate for average power, remaining energy and time. The arrow follows
+net power over the last hour, three hours or six hours. Longer charts still show the
+full selected history and use a **6h average** for the estimate. Inspecting a past point leaves the
 estimate anchored to the current battery percentage.
 
 With a [grid charging window](measurements.md#grid-charging-window), the second duration
-counts down to its start. For example, `5:50 to 20% - 2:55 to 11p` means 5 hours and
-50 minutes to reserve and 2 hours and 55 minutes until 11 PM. A green check means
+counts down to its start. For example, `1:23 to 20% · 4:56 at 11p` means 1 hour and
+23 minutes to reserve and 4 hours and 56 minutes until 11 PM. A green check means
 the battery should last until then. A coral warning means it may reach reserve first.
 The details show the time to spare or shortfall. This comparison appears only while
 discharging outside the charging window with a usable discharge estimate.
@@ -56,7 +92,8 @@ are for display only.
 
 ## Screenshots
 
-These captures use synthetic test fixtures. The deployed application only reads PostgreSQL.
+These captures use synthetic readings and a regional map centered on Lisbon.
+[See the layout without weather](screenshots/without-weather-1280.png).
 
 | View                | Desktop or TV                                     | Phone                                             |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------- |
@@ -115,8 +152,9 @@ pnpm dev
 
 After changing route modules, run `pnpm typegen` and commit the updated `waypoint.d.ts`.
 The tests need no installation credentials. Playwright starts the built application on
-loopback with an isolated provider from [the test suite](../tests/browser.ts). Review
-the captures under `test-results/` before refreshing this guide. Never publish live data.
+loopback with an isolated provider from [the test suite](../tests/browser.ts). The tests
+intercept the Windy embed and use a static placeholder. For visual review with the actual
+embed, use synthetic readings and a generic location. Never publish live site captures.
 
 ```sh
 pnpm lint

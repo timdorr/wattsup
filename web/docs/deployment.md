@@ -54,6 +54,12 @@ own system or omit `battery.capacityKwh` to disable estimates. Set or remove the
 `battery.gridCharging` schedule to match your tariff. Remove `exchange` unless
 you have verified the utility meter.
 
+Optionally configure the [Windy satellite map](index.md#satellite-map). Its configured
+center is visible to every dashboard visitor and is sent to Windy. Use a public
+regional center. If your proxy has a Content Security Policy, allow
+`https://embed.windy.com` in `frame-src` while retaining your other restrictions.
+The embed requires no proxy for weather data and no service credential.
+
 Edit `/etc/wattsup-web/environment` with `sudoedit`. The value `DATABASE_URL=local` uses
 the local Unix socket and peer login. For an external database supply its protected
 connection URL with verified TLS and equivalent read-only grants. Set `SITE_NAME` for alert
@@ -126,8 +132,10 @@ loopback. The standalone stream is `/events` and the [API](api.md) is `/api/v1/s
 
 Record `readlink -f /opt/wattsup-web/current`. Build and extract a new directory, then run
 the activation and checks again. Retain the prior release and a private backup of the site
-profile. Restore a compatible profile before rolling back to a release that predates the
-`exchange`, `chartGapMs` or battery prediction options. Rolling back uses the same script.
+profile. The site schema rejects unknown keys. Before activating an older release,
+restore its compatible profile from backup, especially when rolling back across
+`weather`, `exchange`, `chartGapMs` or battery prediction changes. Rolling back uses
+the same script.
 
 ```sh
 sudo /opt/wattsup-web/releases/PREVIOUS/deploy/activate.sh
