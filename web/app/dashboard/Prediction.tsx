@@ -22,6 +22,33 @@ interface Props {
   clock: Intl.DateTimeFormat
 }
 
+function windowEstimate(
+  schedule: Moving['gridCharge'],
+  now: number,
+  clock: Intl.DateTimeFormat,
+) {
+  if (!schedule || schedule.startsAt <= now) return null
+
+  // The server already subtracted the time until the window opens.
+  // Recomputing from the browser clock would move the estimate between samples.
+  const { startsAt, marginHours } = schedule
+  const enough = marginHours >= 0
+  const hours = Math.abs(marginHours)
+  const time = clock.format(startsAt).replace(':00', '')
+  const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
+  const relation = enough ? 'left at' : 'short of'
+  const duration = hours === 0 ? '0:00' : formatCountdown(hours)
+  const detail = hours === 0 ? '0m' : formatDuration(hours)
+
+  return {
+    enough,
+    time,
+    label: `${duration} ${relation} ${shortTime}`,
+    description: `${detail} ${relation} ${time}`,
+    detail,
+  }
+}
+
 function Estimate({ prediction, range, clock, now, sidebar }: Props & { prediction: Moving }) {
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
@@ -49,16 +76,10 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
 
   const charging = prediction.state === 'charging'
   const target = charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
-  const schedule = prediction.gridCharge
-  const cutoff = schedule && schedule.startsAt > now ? schedule : null
-  const time = cutoff && clock.format(cutoff.startsAt).replace(':00', '')
-  const enough = cutoff && cutoff.marginHours >= 0
-
   const duration = formatCountdown(prediction.hoursRemaining)
-  const cutoffLabel = time?.toLowerCase().replace(/\s+([ap])m$/, '$1')
-  const countdown = cutoff && formatCountdown((cutoff.startsAt - now) / 3_600_000)
-  const description = time
-    ? `${duration} to ${target}. ${countdown} at ${time}. ${enough ? 'Enough charge' : 'Shortfall'}.`
+  const comparison = windowEstimate(prediction.gridCharge, now, clock)
+  const description = comparison
+    ? `${formatDuration(prediction.hoursRemaining)} to ${target}. ${comparison.description}.`
     : undefined
 
   const power = Math.abs(prediction.averagePowerKw).toFixed(1)
@@ -85,7 +106,7 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
         onBlur={() => setOpen(false)}
         onClick={() => setOpen(true)}
         className="flex h-42 items-center gap-12 cursor-help rounded-sm font-semibold
-          focus-visible:outline-2 focus-visible:outline-home narrow:h-88"
+          focus-visible:outline-2 focus-visible:outline-home narrow:h-88 max-[350px]:gap-6"
       >
         <span
           className={`flex items-center gap-8 ${charging ? 'text-battery' : 'text-warning'}`}
@@ -94,15 +115,18 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
           {duration} to {target}
         </span>
 
-        {cutoff && time && (
+        {comparison && (
           <>
             <span className="text-muted"> · </span>
 
             <span
-              className={`flex items-center gap-8 ${enough ? 'text-reading-green' : 'text-outage'}`}
+              className={`flex items-center gap-8 ${comparison.enough ? 'text-reading-green' : 'text-outage'}`}
             >
-              <Icon name={enough ? 'check' : 'warning'} className="size-24 narrow:size-32" />
-              {countdown} at {cutoffLabel}
+              <Icon
+                name={comparison.enough ? 'check' : 'warning'}
+                className="size-24 narrow:size-32"
+              />
+              {comparison.label}
             </span>
           </>
         )}
@@ -134,18 +158,18 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
             <dd className="font-bold text-ink">{formatDuration(prediction.hoursRemaining)}</dd>
           </div>
 
-          {cutoff && time && (
+          {comparison && (
             <>
               <div className="flex justify-between">
                 <dt>Grid charging starts</dt>
-                <dd className="font-bold text-ink">{time}</dd>
+                <dd className="font-bold text-ink">{comparison.time}</dd>
               </div>
 
               <div className="flex justify-between">
-                <dt>{enough ? 'Time to spare' : 'Shortfall'}</dt>
-                <dd className="font-bold text-ink">
-                  {formatDuration(Math.abs(cutoff.marginHours))}
-                </dd>
+                <dt>
+                  {comparison.enough ? 'Runtime' : 'Shortfall'} at {comparison.time}
+                </dt>
+                <dd className="font-bold text-ink">{comparison.detail}</dd>
               </div>
             </>
           )}
@@ -157,7 +181,9 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
 
 export function Prediction({ prediction, range, clock, now, sidebar }: Props) {
   return (
-    <div className={`h-42 text-caption narrow:h-88 ${sidebar ? 'w-full' : ''}`}>
+    <div
+      className={`h-42 text-caption narrow:h-88 max-[350px]:text-scale ${sidebar ? 'w-full' : ''}`}
+    >
       {'hoursRemaining' in prediction ? (
         <Estimate
           sidebar={sidebar}

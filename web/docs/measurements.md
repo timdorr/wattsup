@@ -194,8 +194,11 @@ the comparison. This setting never schedules charging or changes inverter behavi
 
 The server compares the predicted time of reaching reserve with the next local start,
 accounting for clock changes. It adds the unrounded remaining duration to the SOC
-measurement time. A positive difference is time to spare. A negative difference is a
-shortfall. Reaching reserve exactly at the start counts as making the cutoff.
+measurement time and subtracts the scheduled start time. A positive difference gives
+the projected runtime above reserve at that point, assuming the same average
+discharge continues without charging. A negative difference tells how early the
+battery would reach reserve. Reaching reserve exactly at the start counts as making
+the cutoff with zero time to spare.
 
 For the example schedule, this comparison runs from 7 AM until 11 PM. Both the current
 battery reading and the average must indicate discharge. Charging from any source, idle

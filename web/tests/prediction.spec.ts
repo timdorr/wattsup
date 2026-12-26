@@ -103,14 +103,16 @@ for (const width of [1280, 1920]) {
   })
 }
 
-for (const [scene, duration, outcome] of [
-  ['evening', '7:41', 'Time to spare'],
-  ['shortfall', '2:27', 'Shortfall'],
+// Both fixtures are four hours from grid charging. Their projected reserves differ.
+for (const [scene, summary, outcome, margin] of [
+  ['evening', '7:41 to 20% · 3:41 left at 11p', 'Runtime at 11 PM', '3h 41m'],
+  ['shortfall', '2:27 to 20% · 1:33 short of 11p', 'Shortfall at 11 PM', '1h 33m'],
 ]) {
   for (const [width, height] of [
     [1280, 720],
     [1920, 1080],
     [390, 844],
+    [360, 800],
   ]) {
     test(`${scene} compared to grid charging at ${width}`, async ({ page, feed }, info) => {
       feed.show(scene)
@@ -118,7 +120,7 @@ for (const [scene, duration, outcome] of [
       await page.goto('/wattsup')
       await page.evaluate(() => document.fonts.ready)
       const estimate = estimateButton(page)
-      await expect(estimate).toHaveText(`${duration} to 20% · 4:00 at 11p`)
+      await expect(estimate).toHaveText(summary)
 
       // All visible fragments should share a line and stay inside the battery column.
       const fits = await estimate.evaluate((button) => {
@@ -153,6 +155,7 @@ for (const [scene, duration, outcome] of [
       const details = page.getByRole('tooltip')
       await expect(details).toContainText('Grid charging starts')
       await expect(details).toContainText(outcome)
+      await expect(details).toContainText(margin)
     })
   }
 }

@@ -72,12 +72,15 @@ net power over the last hour, three hours or six hours. Longer charts still show
 full selected history and use a **6h average** for the estimate. Inspecting a past point leaves the
 estimate anchored to the current battery percentage.
 
-With a [grid charging window](measurements.md#grid-charging-window), the second duration
-counts down to its start. For example, `1:23 to 20% · 4:56 at 11p` means 1 hour and
-23 minutes to reserve and 4 hours and 56 minutes until 11 PM. A green check means
-the battery should last until then. A coral warning means it may reach reserve first.
-The details show the time to spare or shortfall. This comparison appears only while
-discharging outside the charging window with a usable discharge estimate.
+With a [grid charging window](measurements.md#grid-charging-window), the second
+duration projects how much runtime above reserve will remain when grid charging
+becomes available. At 10:30 PM, `2:45 to 20% · 2:15 left at 11p` means the battery
+could run for another 2 hours and 15 minutes after 11 PM at the same average
+discharge rate, assuming charging has not started.
+
+A green check means the battery should reach the window. A coral warning such as
+`0:15 short of 11p` means it could hit reserve 15 minutes early. This comparison
+only appears while discharging outside the charging window with a usable estimate.
 
 ## Inspect a chart
 
