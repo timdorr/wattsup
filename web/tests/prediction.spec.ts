@@ -87,5 +87,11 @@ for (const width of [1280, 1920]) {
     await trigger.hover()
     await expect(page.getByRole('tooltip')).toBeVisible()
     await page.screenshot({ path: info.outputPath(`estimate-details-${width}.png`) })
+
+    // The projection details cover the graph visually, but must not trap the pointer.
+    await page.getByRole('slider', { name: 'Battery level history' }).hover()
+    await expect(page.locator('[data-crosshair]')).toHaveCount(3)
+    await expect(page.getByText('Estimated time remaining')).toBeHidden()
+    await expect(trigger).toContainText('14h 51m until 20%')
   })
 }

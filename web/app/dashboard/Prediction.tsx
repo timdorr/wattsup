@@ -82,8 +82,9 @@ function Estimate({ prediction, range }: { prediction: Moving; range: RangeKey }
         <dl
           id={id}
           role="tooltip"
-          className="absolute left-0 top-full z-10 grid w-full gap-16 rounded-xl border border-line
-          bg-[#141e2b] p-22 text-scale text-label shadow-xl narrow:text-meta"
+          className="pointer-events-none absolute left-0 top-full z-10 grid w-full gap-16
+            rounded-xl border border-line bg-[#141e2b] p-22 text-scale text-label
+            shadow-xl narrow:text-meta"
         >
           <div className="flex justify-between">
             <dt>{charging ? 'Average charging power' : 'Average discharge power'}</dt>
