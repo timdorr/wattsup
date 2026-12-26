@@ -83,6 +83,9 @@ The axis uses the site's local time. The daily summary always starts at local mi
 
 | Range          | Width      | Points per trace |
 | -------------- | ---------- | ---------------: |
+| `5m`           | 1 second   |              300 |
+| `15m`          | 2 seconds  |              450 |
+| `30m`          | 3 seconds  |              600 |
 | `1h` (default) | 5 seconds  |              720 |
 | `3h`           | 20 seconds |              540 |
 | `6h`           | 30 seconds |              720 |
@@ -167,18 +170,36 @@ number as `capacityKwh` would subtract the reserve twice.
 
 ### How the estimate works
 
-The forecast uses the selected range up to a maximum of six hours. A 1h or 3h chart
-uses its own range. Every selection from 6h through 30d uses the latest six hours of
-battery power. All charts retain their full range.
+The projection uses the selected rolling window through six hours. Longer charts
+still use the last six hours for the estimate. Recent readings get exponentially
+more weight. Each half-life is one twelfth of the forecast window, so a reading
+one half-life old has half the weight of a current reading of the same duration.
 
-The averaging window ends at the latest observation. The server uses elapsed time
-between aligned battery power measurements to integrate signed watt-hours by the trapezoidal
-rule. Positive watts discharge the battery and negative watts charge it. A measured zero
-contributes time. A gap longer than 15 seconds contributes neither energy nor time. The
-signed energy divided by covered hours gives average watts. The estimator requires at least
-90% of the averaging window and a fresh aggregate SOC. The estimate stays hidden while
-those readings are loading or being repaired. Loading earlier chart history does not
-delay a ready estimate.
+| Selected range    | Half-life            |
+| ----------------- | -------------------- |
+| 5 minutes         | 25 seconds           |
+| 15 minutes        | 1 minute 15 seconds  |
+| 30 minutes        | 2 minutes 30 seconds |
+| Last hour         | 5 minutes            |
+| 3 hours           | 15 minutes           |
+| 6 hours or longer | 30 minutes           |
+
+For example, if discharge rises from 2 kW to 10 kW and stays there for five
+minutes, the one-hour estimate uses about 6 kW. The five-minute estimate
+already uses 10 kW. The dashboard continues to show actual power at the top.
+
+The window ends at the latest observation. The server models power as a straight
+line between consecutive measured endpoints. It integrates signed power against
+`2 ^ (−age / half-life)` and divides by the integrated weight over covered time.
+The weights use elapsed time so bursts of samples carry no extra influence.
+Positive power discharges the battery, negative power charges it and idle time
+contributes zero watts. Opposing flows cancel before the direction is chosen.
+Gaps over 15 seconds contribute neither power nor weight.
+
+The 90% coverage check still uses actual elapsed time. The estimate stays
+hidden if coverage is insufficient, SOC is stale, or the relevant window is
+loading or being repaired. Loading earlier chart history does not delay a
+ready estimate. Energy totals still use unweighted trapezoidal integration.
 
 For charging, the energy to the target is `capacityKwh × (maximumSoc − currentSoc) / 100`.
 For discharge, the energy above reserve is `capacityKwh × (currentSoc − minimumSoc) / 100`.
@@ -214,12 +235,14 @@ nothing about whether utility power will be available or charging will actually 
 
 ### Reusing history
 
-The three averaging windows fit entirely in recent memory. Five-minute blocks retain
-signed energy, covered milliseconds and their first and last valid battery observations.
-Joining adjacent blocks adds the interval between endpoints once, subject to the same
-gap limit. The server clips partial blocks from the original readings at both ends.
-Viewers share the results for the same averaging window. Backfill invalidates affected
-blocks. There are no extra database requests for the start of a multi-day window.
+All six forecast windows fit in recent memory. For each active window, completed
+five-minute blocks keep the weighted mean and total weight at the block end,
+signed energy, elapsed coverage and endpoint readings. When the window moves,
+the block's weight decays while its mean stays fixed. Joining adjacent blocks
+adds the interval between endpoints once, subject to the same gap limit.
+The server clips both partial blocks using the original readings. Viewers share
+results for the same window. Backfill invalidates all affected block weights.
+Range changes require no additional database queries.
 
 Version 4 of the disposable archive stores charts only. The service can still read chart
 data from version 3 files and ignores their old energy summaries. Changes to capacity,
@@ -269,8 +292,8 @@ These display choices leave stored measurements, current readings, energy,
 battery time predictions, the API and incidents unchanged.
 
 For short windows, the client waits 150 ms after movement before calling
-`GET /observation?range=1h&at=<unix-ms>` under the app prefix. Only `1h` and `3h`
-are accepted. The server searches at most six in-memory seconds for the nearest normalized
+`GET /observation?range=1h&at=<unix-ms>` under the app prefix. Only `5m`, `15m`, `30m`,
+`1h` and `3h` are accepted. The server searches at most six in-memory seconds for the nearest normalized
 frame. There is no SQL query. Missing observations return JSON null. The browser cancels
 superseded requests, caches at most 32 results and rechecks incomplete observations
 after ten seconds. Longer windows use labeled bucket data directly.

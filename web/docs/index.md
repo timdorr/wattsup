@@ -49,8 +49,9 @@ home, battery, grid and state-of-charge history together. The time axis follows 
 latest measurement and shows dates and local midnight boundaries on longer windows.
 Current readings, active incidents and today's energy remain independent of the selection.
 
-Use `?range=1h`, `3h`, `6h`, `12h`, `24h`, `2d`, `7d`, `14d` or `30d`. For example, bookmark
-`/wattsup?range=7d` on the TV while browsing `/wattsup?range=12h` on your phone.
+Use `?range=5m`, `15m`, `30m`, `1h`, `3h`, `6h`, `12h`, `24h`, `2d`, `7d`, `14d` or `30d`.
+For example, bookmark `/wattsup?range=7d` on the TV while browsing
+`/wattsup?range=5m` on your phone.
 Refresh, Back and Forward restore the URL's range. Missing, repeated or invalid values
 select the last hour. See [bucket widths and data coverage](measurements.md#rolling-chart-windows).
 
@@ -73,10 +74,16 @@ discharge above zero and charging below it. The lavender line shows grid exchang
 
 When [battery capacity is configured](measurements.md#battery-time-estimates),
 **Battery level** includes the time to the charge limit or reserve. Hover, focus or
-tap the estimate for average power, remaining energy and time. The arrow follows
-net power over the last hour, three hours or six hours. Longer charts still show the
-full selected history and use a **6h average** for the estimate. Inspecting a past point leaves the
-estimate anchored to the current battery percentage.
+tap the estimate for weighted power, remaining energy and time. The estimate
+weights recent battery power more heavily so it follows changes in household
+loads and solar production. Inspecting a past point leaves the estimate anchored
+to the current battery percentage.
+
+Choose **Last 5 minutes** for the quickest response to a load change, or 15 or
+30 minutes for a steadier projection. In the default **Last hour** view the
+latest five minutes carry about half the weight when readings are continuous.
+Longer views react more gradually. The [forecast window](measurements.md#how-the-estimate-works)
+stops at six hours while the charts show the full selection.
 
 With a [grid charging window](measurements.md#grid-charging-window), the second
 duration projects how much runtime above reserve will remain when grid charging
@@ -95,7 +102,7 @@ marks the same instant on all three plots while current readings keep updating.
 Tap outside a chart to clear the selection. With keyboard focus on a plot use the arrow
 keys to move, Home or End to jump to an endpoint and Escape to dismiss.
 
-On the one-hour and three-hour views, pausing briefly snaps to the nearest normalized
+On views up to three hours, pausing briefly snaps to the nearest normalized
 observation within 2.5 seconds. If a measurement is missing, **≈** marks an estimate
 from the line at the cursor. Lines connect across gaps in an individual signal
 throughout the selected range, leaving longer site-wide interruptions blank.
@@ -114,6 +121,7 @@ These captures use synthetic readings and a regional map centered on Lisbon.
 
 | View                | Desktop or TV                                     | Phone                                             |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------- |
+| Short windows       | [Last 5 minutes](screenshots/evening-1280-5m.png) | [Last 15 minutes](screenshots/mixed-390-15m.png)  |
 | Last hour           | [Generation](screenshots/normal-1920.png)         | [Daily sparklines](screenshots/normal-390-1h.png) |
 | Average discharge   | [Three-hour estimate](screenshots/mixed-1280.png) | [Mixed flow](screenshots/battery-mixed-390.png)   |
 | Past the cutoff     | [TV](screenshots/evening-1280.png)                | [Phone](screenshots/evening-390.png)              |
