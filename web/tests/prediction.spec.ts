@@ -15,6 +15,7 @@ test('changing the average changes the estimate without changing instantaneous p
   const estimate = estimateButton(page)
   await expect(estimate).toContainText('3:23 to full')
   await expect(estimate).not.toContainText('average')
+  await expect(page.getByText('1h avg')).toBeVisible()
 
   await estimate.hover()
   const tooltip = page.getByRole('tooltip')
@@ -25,6 +26,7 @@ test('changing the average changes the estimate without changing instantaneous p
 
   await page.getByLabel('History range').selectOption('3h')
   await expect(estimate).toContainText('14:51 to 20%')
+  await expect(page.getByText('3h avg')).toBeVisible()
   await expect(estimate).not.toContainText('average')
   await expect(page.getByText('Charging', { exact: true })).toBeVisible()
   await expect(estimate).not.toContainText('11p')
@@ -57,13 +59,11 @@ for (const [scene, label] of [
 }
 
 test('touch opens the projection details and tapping outside closes them', async ({
-  browser,
-  baseURL,
+  newPage,
   feed,
 }) => {
   feed.show('mixed')
-  const page = await browser.newPage({
-    baseURL,
+  const page = await newPage({
     hasTouch: true,
     isMobile: true,
     viewport: { width: 390, height: 844 },
@@ -118,7 +118,7 @@ for (const [scene, duration, outcome] of [
       await page.goto('/wattsup')
       await page.evaluate(() => document.fonts.ready)
       const estimate = estimateButton(page)
-      await expect(estimate).toHaveText(`${duration} to 20% - 4:00 to 11p`)
+      await expect(estimate).toHaveText(`${duration} to 20% · 4:00 at 11p`)
 
       // All visible fragments should share a line and stay inside the battery column.
       const fits = await estimate.evaluate((button) => {

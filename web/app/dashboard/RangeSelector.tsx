@@ -16,10 +16,10 @@ export function RangeSelector({ range, onRangeChange, pendingRange, loading }: P
         aria-label="History range"
         value={pendingRange ?? range}
         onChange={(event) => onRangeChange(parseRange(event.currentTarget.value))}
-        className="h-58 min-h-[44px] cursor-pointer appearance-none rounded-xl
-          border border-line bg-[#151f2c] pl-21 pr-56 text-tick font-normal text-label
+        className="h-54 w-224 min-h-[44px] cursor-pointer appearance-none rounded-xl
+          border border-line bg-[#151f2c] pl-21 pr-43 text-caption font-normal text-label
           hover:border-muted focus-visible:outline-2 focus-visible:outline-home
-          narrow:rounded-lg narrow:pl-20 narrow:pr-50 narrow:text-meta"
+          narrow:w-auto narrow:rounded-lg narrow:pl-20 narrow:pr-50 narrow:text-meta"
       >
         {rangeOptions.map((key) => (
           <option key={key} value={key}>

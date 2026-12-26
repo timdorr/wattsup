@@ -7,9 +7,12 @@ import { runtime } from '../runtime.server'
 
 export function loader({ search }: Route.LoaderArgs) {
   const range = parseRange(search.range)
-  const snapshot = runtime().snapshot(range)
+  const { snapshot, weatherUrl } = runtime()
 
-  return response({ snapshot }, { headers: { 'Cache-Control': 'no-store' } })
+  return response(
+    { snapshot: snapshot(range), weatherUrl },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }
 
 export default function DashboardRoute({ data }: Route.Props) {
@@ -35,7 +38,12 @@ export default function DashboardRoute({ data }: Route.Props) {
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>WattsUp</title>
 
-      <Dashboard {...telemetry} onRangeChange={changeRange} pendingRange={pendingRange} />
+      <Dashboard
+        {...telemetry}
+        weatherUrl={data.weatherUrl}
+        onRangeChange={changeRange}
+        pendingRange={pendingRange}
+      />
     </>
   )
 }

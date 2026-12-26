@@ -28,7 +28,7 @@ export function Sparkline({ points, field, color, peak }: Props) {
       aria-hidden="true"
       viewBox="0 0 400 48"
       preserveAspectRatio="none"
-      className={`absolute inset-x-0 top-1/2 h-[145%] w-full -translate-y-1/2 ${color}`}
+      className={`absolute inset-x-0 top-1/2 h-[110%] narrow:h-[135%] w-full -translate-y-1/2 ${color}`}
     >
       <path d={fill} fill="currentColor" fillOpacity="0.09" />
       <path

@@ -98,7 +98,7 @@ function Tile(props: TileProps) {
 
   return (
     <section
-      className="border-l-[0.1rem] border-line pl-40 first:border-0 first:pl-2
+      className="border-l-[0.1rem] border-line pl-32 first:border-0 first:pl-2
         narrow:pl-28 phone:odd:border-0 phone:odd:pl-0"
     >
       <h2
@@ -110,7 +110,7 @@ function Tile(props: TileProps) {
         {name}
 
         {props.online && (
-          <span className="flex items-center gap-8 text-legend text-reading-green narrow:text-caption">
+          <span className="flex items-center gap-8 text-tick text-reading-green narrow:text-caption">
             <span className="size-10 rounded-full bg-current" />
             Online
           </span>
@@ -122,14 +122,14 @@ function Tile(props: TileProps) {
       </h2>
 
       <div
-        className="-ml-5 flex h-128 items-center pb-5
+        className="-ml-5 flex h-116 items-center pb-15 narrow:h-128 narrow:pb-5
           font-number font-bold tabular-nums tracking-[-0.25rem] narrow:tracking-[-1.5px]"
       >
         <Value {...props} />
       </div>
 
       <div
-        className="flex h-40 items-center whitespace-nowrap
+        className="flex h-36 items-center whitespace-nowrap pt-6 narrow:pt-0
           text-detail tracking-[-0.008em] text-label
           narrow:h-auto narrow:min-h-40 narrow:whitespace-normal narrow:leading-tight"
       >
@@ -154,7 +154,7 @@ export function Readings({
 
   return (
     <div
-      className="grid grid-cols-[423fr_463fr_462fr_444fr] border-b-[0.1rem] border-line pt-39 pb-32
+      className="grid grid-cols-4 border-b-[0.1rem] border-line p-(--reading-padding)
         phone:grid-cols-2 phone:gap-y-40"
     >
       <Tile name="Solar" watts={reading?.solar ?? null} {...shared} />

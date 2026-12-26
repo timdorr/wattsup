@@ -38,23 +38,23 @@ export function TimeGrid({ axis, compact }: Props) {
 }
 
 export function TimeAxis({ axis, compact }: Props) {
-  const size = compact ? 'mt-13 text-caption' : 'mt-16 text-tick narrow:mt-22'
-
   return (
-    <div data-time-axis="" className={`grid font-number tabular-nums text-muted ${size}`}>
+    <div
+      data-time-axis=""
+      className="mt-13 grid font-number text-caption tabular-nums text-muted
+        narrow:mt-22 narrow:text-tick"
+    >
       {axis.ticks.map(({ at, label, detail }, index) => {
-        if (compact && index % 2 !== 0) return null
-
         const position = axis.position(at)
         let alignment = 'items-center'
-        if (compact && position < 0.1) alignment = 'items-start'
-        if (compact && position > 0.9) alignment = 'items-end'
+        if (compact && position < 0.1) alignment = 'items-start narrow:items-center'
+        if (compact && position > 0.9) alignment = 'items-end narrow:items-center'
 
         return (
           <div
             key={at}
-            className={`relative flex w-0 flex-col gap-4 [grid-area:1/1] ${alignment}
-              ${compact ? '' : 'phone:even:hidden'}`}
+            className={`relative w-0 flex-col gap-4 [grid-area:1/1] phone:even:hidden ${alignment}
+              ${compact && index % 2 ? 'hidden narrow:flex' : 'flex'}`}
             style={{ left: `${100 * position}%` }}
           >
             <span>{label}</span>

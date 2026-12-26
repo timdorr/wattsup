@@ -14,6 +14,11 @@ test('a silent stream expires locally and wake replaces history and live reading
   await page.goto('/wattsup')
   await connected
   await expect(page.getByText('Importing')).toBeVisible()
+  const map = page.frameLocator('iframe').locator('body')
+  await expect(map).toContainText('Satellite')
+  await map.evaluate((node) => {
+    node.dataset.zoom = 'changed'
+  })
 
   await page.clock.fastForward(61_000)
   await expect(page.getByText('Reconnecting')).toBeVisible()
@@ -25,6 +30,7 @@ test('a silent stream expires locally and wake replaces history and live reading
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
   await expect(page.getByText('Exporting')).toBeVisible()
   await expect(page.getByText('Live')).toBeVisible()
+  await expect(map).toHaveAttribute('data-zoom', 'changed')
 
   const power = page.getByRole('region', { name: 'Power history' })
   await expect(power.getByText('12:30', { exact: true })).toHaveCount(2)

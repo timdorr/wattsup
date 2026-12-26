@@ -42,13 +42,15 @@
   --text-legend: 1.75rem;
   --text-detail: 2rem;
   --text-title: 2.25rem;
-  --text-total: 2.4375rem;
+  --text-level: 3rem;
+  --text-today: 2.125rem;
+  --text-energy: 2.125rem;
   --text-brand: 2.875rem;
   --text-unit: 2.9375rem;
   --text-percent: 3.5625rem;
   --text-unknown: 5.125rem;
   --text-missing: 5.875rem;
-  --text-power: 7.4375rem;
+  --text-power: 7.25rem;
 
   /* One spacing unit is one pixel on a 1080p screen. */
   --spacing: 0.0625rem;
@@ -72,21 +74,37 @@
 
     /* Use the extra height in taller desktop windows for the plots. */
     --spare: clamp(0px, 100dvh - 67.5rem, 26rem);
-    --plot-height: calc(10.625rem + 0.4 * var(--spare));
-    --level-height: calc(6.875rem + 0.35 * var(--spare));
-    --total-gap: calc(1.6875rem + 0.13 * var(--spare));
+    --reading-padding: 2.9375rem 0 2.0625rem;
+    --chart-gap: 2rem;
+    --plot-gap: max(1.875rem, 19px);
+    --level-height: calc(12.625rem + 0.26 * var(--spare));
+    --total-gap: calc(1.02rem + 0.08 * var(--spare));
 
-    /* Dates and repeated DST hours use a second row of labels. */
+    /* Share the available height among the three charts. Leave extra
+       space for two-line dates and the banner without shrinking the readings. */
     @media (min-width: 960px) and (orientation: landscape) {
       [data-two-rows='true'] {
-        --plot-height: calc(8.9375rem + 0.4 * var(--spare));
-        --level-height: calc(5.1875rem + 0.35 * var(--spare));
+        --chart-gap: 1.5rem;
+        --plot-gap: max(1.5rem, 19px);
+        --level-height: calc(13.375rem + 0.26 * var(--spare));
+      }
+
+      main:has(> [role='status']) {
+        --reading-padding: 1.625rem 0 1.375rem;
+        --chart-gap: 1.375rem;
+        --level-height: calc(11.625rem + 0.26 * var(--spare));
+      }
+
+      main:has(> [role='status']) [data-two-rows='true'] {
+        --chart-gap: 1.125rem;
+        --level-height: calc(12.375rem + 0.26 * var(--spare));
       }
     }
 
     @variant narrow {
       font-size: 100%;
       --spacing: 0.03125rem;
+      --reading-padding: 1.21875rem 0 1rem;
       --plot-height: clamp(8rem, 32vw, 12rem);
       --level-height: clamp(4.5rem, 23vw, 6.25rem);
       --total-gap: 0.875rem;
@@ -101,7 +119,9 @@
       --text-clock: clamp(0.875rem, 4vw, 1.125rem);
       --text-title: 1.0625rem;
       --text-banner: 1.25rem;
-      --text-total: 1.3125rem;
+      --text-level: 2.125rem;
+      --text-today: 1.0625rem;
+      --text-energy: 1.3125rem;
       --text-brand: clamp(1.125rem, 5vw, 1.5rem);
       --text-unit: 1.1875rem;
       --text-percent: 2.125rem;

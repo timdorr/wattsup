@@ -65,9 +65,9 @@ test('a later selection supersedes a slow loader without losing the previous dis
   await expect(selector).toHaveValue('12h')
 })
 
-test('two viewers can browse separate ranges', async ({ browser, baseURL }) => {
-  const tv = await browser.newPage({ baseURL })
-  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } })
+test('two viewers can browse separate ranges', async ({ newPage }) => {
+  const tv = await newPage()
+  const phone = await newPage({ viewport: { width: 390, height: 844 } })
   try {
     await Promise.all([tv.goto('/wattsup?range=7d'), phone.goto('/wattsup')])
 

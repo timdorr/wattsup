@@ -37,7 +37,12 @@ test('inspect one measured timestamp across charts and keep live data moving', a
   const reading = await (await lookup).json()
   expect(reading.solar).toBeLessThan(3000)
   expect(reading.grid).toBeGreaterThan(3000)
-  await expect(page.locator('[data-crosshair]')).toHaveCount(3)
+  const crosshairs = page.locator('[data-crosshair]')
+  await expect(crosshairs).toHaveCount(3)
+  const positions = await crosshairs.evaluateAll((lines) =>
+    lines.map((line) => line.getBoundingClientRect().x),
+  )
+  expect(new Set(positions).size).toBe(1)
   const tooltip = await visibleTooltip(page)
   await expect(tooltip).toContainText((reading.solar / 1000).toFixed(2) + ' kW')
   await expect(tooltip).toContainText((reading.grid / 1000).toFixed(2) + ' kW importing')
@@ -84,11 +89,9 @@ test('keyboard inspection on a multi-day chart uses labeled local buckets', asyn
 })
 
 test('touch drag persists after release, supports scrolling and dismisses outside', async ({
-  browser,
-  baseURL,
+  newPage,
 }, info) => {
-  const page = await browser.newPage({
-    baseURL,
+  const page = await newPage({
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,

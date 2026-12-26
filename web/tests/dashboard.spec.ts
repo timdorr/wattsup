@@ -6,7 +6,7 @@ async function checkTimeAxes(page: Page) {
   const axes = page.locator('[data-time-axis]')
   await expect(axes).toHaveCount(3)
 
-  const [level, generation, exchange] = await axes.evaluateAll((rows) =>
+  const [first, second, third] = await axes.evaluateAll((rows) =>
     rows.map((row) =>
       Array.from(row.children).flatMap((tick) => {
         // Tick containers can be zero-width anchors. Measure the labels themselves.
@@ -18,13 +18,22 @@ async function checkTimeAxes(page: Page) {
     ),
   )
 
-  expect(generation).toEqual(exchange)
-  for (const ticks of [level, generation]) {
-    expect(ticks.length).toBeGreaterThanOrEqual(2)
-    for (let i = 1; i < ticks.length; i++) {
-      expect(ticks[i].left).toBeGreaterThan(ticks[i - 1].right)
-    }
+  expect(second).toEqual(first)
+  expect(third).toEqual(first)
+  expect(first.length).toBeGreaterThanOrEqual(2)
+  for (let i = 1; i < first.length; i++) {
+    expect(first[i].left).toBeGreaterThan(first[i - 1].right)
   }
+
+  const plots = await page.getByRole('slider').evaluateAll((rows) =>
+    rows.map((row) => {
+      const { left, right } = row.getBoundingClientRect()
+      return { left, right }
+    }),
+  )
+  expect(plots).toHaveLength(3)
+  expect(plots[1]).toEqual(plots[0])
+  expect(plots[2]).toEqual(plots[0])
 }
 
 const cases = {
@@ -74,6 +83,19 @@ for (const [scenario, expected] of Object.entries(cases)) {
       for (const label of expected) await expect(dashboard).toContainText(label)
 
       await expect(dashboard).not.toContainText(/\dh average/)
+      const alert = page
+        .getByRole('alert')
+        .or(page.getByRole('status'))
+        .filter({ hasText: /Grid outage|Data unavailable/ })
+      if (scenario === 'outage' || scenario === 'failure') {
+        await expect(alert).toContainText(
+          scenario === 'outage' ? 'Grid outage' : 'Data unavailable',
+        )
+        const solar = page.getByRole('heading', { name: 'Solar' })
+        expect((await alert.boundingBox())!.y).toBeLessThan((await solar.boundingBox())!.y)
+      } else {
+        await expect(alert).toHaveCount(0)
+      }
 
       const fits = await dashboard.evaluate((el) => {
         const { right, bottom } = el.getBoundingClientRect()
@@ -104,14 +126,9 @@ const layouts = [
 ]
 
 for (const { width, height, range, scenario } of layouts) {
-  test(`responsive ${width}x${height} at ${range}`, async ({
-    browser,
-    feed,
-    baseURL,
-  }, testInfo) => {
+  test(`responsive ${width}x${height} at ${range}`, async ({ newPage, feed }, testInfo) => {
     const mobile = width < 960
-    const page = await browser.newPage({
-      baseURL,
+    const page = await newPage({
       viewport: { width, height },
       isMobile: mobile,
       hasTouch: mobile,
@@ -137,6 +154,17 @@ for (const { width, height, range, scenario } of layouts) {
       fullPage: true,
       path: testInfo.outputPath(`${scenario}-${width}-${range}.png`),
     })
+
+    if (mobile) {
+      const map = (await page.locator('iframe').boundingBox())!
+      expect(map.width).toBeGreaterThan(width * 0.8)
+      expect(map.height).toBeGreaterThanOrEqual(250)
+      expect(map.height).toBeLessThanOrEqual(350)
+
+      await page.getByText('Grid export').scrollIntoViewIfNeeded()
+      await expect(page.getByText('Grid export')).toBeInViewport()
+      expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0)
+    }
     await page.close()
   })
 }
@@ -179,7 +207,10 @@ test('nginx mount owns its assets and serves the dashboard directly', async ({
   request,
 }) => {
   const paths: string[] = []
-  page.on('request', (request) => paths.push(new URL(request.url()).pathname))
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.origin !== 'https://embed.windy.com') paths.push(url.pathname)
+  })
 
   await page.goto('/wattsup')
   await page.evaluate(() => document.fonts.ready)

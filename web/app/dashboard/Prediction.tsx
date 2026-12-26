@@ -15,13 +15,14 @@ const messages = {
 type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
 
 interface Props {
+  sidebar: boolean
   now: number
   prediction: BatteryPrediction
   range: RangeKey
   clock: Intl.DateTimeFormat
 }
 
-function Estimate({ prediction, range, clock, now }: Props & { prediction: Moving }) {
+function Estimate({ prediction, range, clock, now, sidebar }: Props & { prediction: Moving }) {
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -57,7 +58,7 @@ function Estimate({ prediction, range, clock, now }: Props & { prediction: Movin
   const cutoffLabel = time?.toLowerCase().replace(/\s+([ap])m$/, '$1')
   const countdown = cutoff && formatCountdown((cutoff.startsAt - now) / 3_600_000)
   const description = time
-    ? `${duration} to ${target}. ${countdown} to ${time}. ${enough ? 'Enough charge' : 'Shortfall'}.`
+    ? `${duration} to ${target}. ${countdown} at ${time}. ${enough ? 'Enough charge' : 'Shortfall'}.`
     : undefined
 
   const power = Math.abs(prediction.averagePowerKw).toFixed(1)
@@ -66,7 +67,7 @@ function Estimate({ prediction, range, clock, now }: Props & { prediction: Movin
   return (
     <div
       ref={container}
-      className="relative"
+      className={`relative narrow:static ${sidebar ? 'w-full' : ''}`}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') setOpen(true)
       }}
@@ -95,13 +96,13 @@ function Estimate({ prediction, range, clock, now }: Props & { prediction: Movin
 
         {cutoff && time && (
           <>
-            <span className="text-muted"> - </span>
+            <span className="text-muted"> · </span>
 
             <span
               className={`flex items-center gap-8 ${enough ? 'text-reading-green' : 'text-outage'}`}
             >
               <Icon name={enough ? 'check' : 'warning'} className="size-24 narrow:size-32" />
-              {countdown} to {cutoffLabel}
+              {countdown} at {cutoffLabel}
             </span>
           </>
         )}
@@ -111,9 +112,10 @@ function Estimate({ prediction, range, clock, now }: Props & { prediction: Movin
         <dl
           id={id}
           role="tooltip"
-          className="pointer-events-none absolute left-0 top-full z-10 grid w-full gap-16
-            rounded-xl border border-line bg-[#141e2b] p-22 text-scale text-label
-            shadow-xl narrow:text-meta"
+          className={`pointer-events-none absolute z-10 grid gap-16
+            rounded-xl border border-line bg-[#141e2b] p-22 text-scale text-label shadow-xl
+            narrow:top-full narrow:bottom-auto narrow:left-0 narrow:w-full narrow:text-meta
+            ${sidebar ? 'left-0 top-full w-full' : 'right-0 bottom-full w-474'}`}
         >
           <div className="flex justify-between">
             <dt>
@@ -153,11 +155,17 @@ function Estimate({ prediction, range, clock, now }: Props & { prediction: Movin
   )
 }
 
-export function Prediction({ prediction, range, clock, now }: Props) {
+export function Prediction({ prediction, range, clock, now, sidebar }: Props) {
   return (
-    <div className="mt-6 h-42 text-caption narrow:mt-0 narrow:h-88">
+    <div className={`h-42 text-caption narrow:h-88 ${sidebar ? 'w-full' : ''}`}>
       {'hoursRemaining' in prediction ? (
-        <Estimate prediction={prediction} range={range} clock={clock} now={now} />
+        <Estimate
+          sidebar={sidebar}
+          prediction={prediction}
+          range={range}
+          clock={clock}
+          now={now}
+        />
       ) : (
         prediction.state !== 'unavailable' && (
           <div className="flex h-full items-center text-muted">

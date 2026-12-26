@@ -1,24 +1,33 @@
 import type { Snapshot } from '../../model'
 import type { RangeKey } from '../../ranges'
 
-import { Header } from './Header'
 import { History } from './History'
 import { Inspection } from './Inspection'
 import { Readings } from './Readings'
+import { Footer, IncidentBanner } from './Status'
 import { BatteryLevel, Totals } from './Summary'
 import { timeline } from './timeline'
+import { Weather } from './Weather'
 
 import './theme.css'
 
 interface Props {
   snapshot: Snapshot
+  weatherUrl?: string
   now: number
   reconnecting: boolean
   onRangeChange: (range: RangeKey) => void
   pendingRange: RangeKey | null
 }
 
-export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeChange }: Props) {
+export function Dashboard({
+  snapshot,
+  weatherUrl,
+  now,
+  reconnecting,
+  pendingRange,
+  onRangeChange,
+}: Props) {
   const { reading, grid, history, timeZone, range } = snapshot
   const stale = !reading || now - reading.at > snapshot.staleMs
   const socAt = reading?.socAt ?? reading?.at
@@ -28,42 +37,41 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
 
   const end = grid.lastGood ?? reading?.at ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
+  const status = { snapshot, now, stale, reconnecting, clock }
   const chart = {
     history,
     range,
     axis: timeline(range, end, timeZone),
+    outages: grid.outages,
     stale,
     gapMs: snapshot.chartGapMs,
     thresholds: snapshot.thresholds,
+    sidebar: !weatherUrl,
   }
 
   return (
     <main
-      className="mx-auto w-1920 px-64 font-sans leading-none whitespace-nowrap text-ink
-        tabular-nums narrow:w-full narrow:max-w-[46rem] narrow:px-32 narrow:pb-48"
+      className="mx-auto flex h-[calc(67.5rem+var(--spare))] w-1920 flex-col px-58 pb-48
+        font-sans leading-none whitespace-nowrap text-ink tabular-nums
+        narrow:h-auto narrow:w-full narrow:max-w-[46rem] narrow:px-32"
     >
-      <Header
-        snapshot={snapshot}
-        now={now}
-        stale={stale}
-        reconnecting={reconnecting}
-        clock={clock}
-      />
+      <IncidentBanner {...status} />
 
       <Readings snapshot={snapshot} stale={stale} clock={clock} />
 
-      <Inspection
-        key={range}
-        range={range}
-        history={history}
-        end={end}
-        timeZone={timeZone}
-        gapMs={chart.gapMs}
+      <div
+        data-two-rows={chart.axis.twoRows}
+        className={`mt-34 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]
+          gap-x-52 narrow:contents
+          ${weatherUrl ? 'grid-cols-[1100fr_652fr]' : 'grid-cols-[1196fr_556fr]'}`}
       >
-        <div
-          data-two-rows={chart.axis.twoRows}
-          className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
-          gap-x-62 narrow:grid-cols-1 narrow:grid-rows-none"
+        <Inspection
+          key={range}
+          range={range}
+          history={history}
+          end={end}
+          timeZone={timeZone}
+          gapMs={chart.gapMs}
         >
           <BatteryLevel
             {...chart}
@@ -80,11 +88,19 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
 
           <History
             {...chart}
-            outages={grid.outages}
             loading={snapshot.historyLoading}
             pendingRange={pendingRange}
             onRangeChange={onRangeChange}
           />
+        </Inspection>
+
+        {/* Only the plots reset their selection when the range changes.
+            Keep Windy's browsing context and the viewer's pan and zoom intact. */}
+        <aside
+          className={`col-start-2 flex min-h-0 flex-col border-l border-line pl-43 narrow:contents
+            ${weatherUrl ? 'row-span-2 row-start-1' : 'row-start-2'}`}
+        >
+          {weatherUrl && <Weather url={weatherUrl} />}
 
           <Totals
             dailyPower={snapshot.dailyPower}
@@ -93,8 +109,10 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
             stale={stale}
             clock={clock}
           />
-        </div>
-      </Inspection>
+
+          <Footer {...status} />
+        </aside>
+      </div>
     </main>
   )
 }

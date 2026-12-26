@@ -1,12 +1,34 @@
 import { once } from 'node:events'
 
-import { test as base } from '@playwright/test'
+import { test as base, type BrowserContextOptions, type Page } from '@playwright/test'
 import { createWaypointServer } from '@reduxjs/waypoint-server'
 
 import type { RangeKey } from '../ranges.ts'
 import { createEvents } from '../server/events.ts'
+import { weatherUrl } from '../server/site.ts'
 
 import { fixture, fixtureObservation } from './fixtures.ts'
+
+// Keep the real cross-origin iframe and sandbox. Screenshots use a static
+// placeholder so the tests never contact Windy or fetch live imagery.
+async function interceptWindy(page: Page) {
+  await page.route('https://embed.windy.com/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html>
+        <style>
+          body {
+            margin: 0; min-height: 100vh; display: grid; align-content: space-between;
+            justify-items: start; background: #183343; color: #e1ecf2;
+            font: 600 clamp(12px, 3.6vw, 20px) system-ui;
+          }
+          span { margin: 2.5%; background: #101d2c; padding: .35em .7em; border-radius: .4em }
+        </style>
+        <span>Satellite</span>
+        <span>Windy.com</span>`,
+    }),
+  )
+}
 
 // Each test has its own loopback server. Only the data provider is replaced.
 // The production loader, middleware, browser bundle and SSE transport are real.
@@ -27,6 +49,7 @@ function createFeed() {
   }
 
   return {
+    weatherUrl: weatherUrl({ latitude: 38.7, longitude: -9.1, zoom: 9 }),
     snapshot,
     observation: (at: number) => fixtureObservation(at, scene),
     events: (signal: AbortSignal, range: RangeKey) => stream.connect(signal, snapshot(range)),
@@ -40,7 +63,24 @@ function createFeed() {
   }
 }
 
-export const test = base.extend<{ feed: ReturnType<typeof createFeed> }>({
+export const test = base.extend<{
+  feed: ReturnType<typeof createFeed>
+  newPage: (options?: BrowserContextOptions) => Promise<Page>
+}>({
+  page: async ({ page }, use) => {
+    await interceptWindy(page)
+    await use(page)
+  },
+
+  // Additional viewers have independent browser contexts, including routes.
+  newPage: async ({ browser, baseURL }, use) => {
+    await use(async (options) => {
+      const page = await browser.newPage({ baseURL, ...options })
+      await interceptWindy(page)
+      return page
+    })
+  },
+
   // Playwright reads fixture dependencies from the destructuring pattern.
   // oxlint-disable-next-line no-empty-pattern
   feed: async ({}, use) => {

@@ -5,7 +5,7 @@ import type { Thresholds } from '../../thresholds'
 import { Crosshair } from './Inspection'
 import { Icon } from './icons'
 import { RangeSelector } from './RangeSelector'
-import { TimeAxis, TimeGrid } from './TimeAxis'
+import { PlotFrame } from './PlotFrame'
 import type { Timeline } from './timeline'
 import { Trace } from './Trace'
 
@@ -22,6 +22,7 @@ interface HistoryProps {
   pendingRange: RangeKey | null
   onRangeChange: (range: RangeKey) => void
   loading: boolean
+  sidebar: boolean
 }
 
 function Legend({ name, color }: { name: string; color: string }) {
@@ -38,7 +39,7 @@ function Legend({ name, color }: { name: string; color: string }) {
 function Directions() {
   return (
     <div
-      className="ml-auto mr-42 flex gap-60 text-tick text-label
+      className="ml-auto mr-28 flex gap-48 text-caption text-label
         narrow:mr-0 narrow:gap-20 phone:mt-22 phone:w-full phone:justify-between phone:gap-6"
     >
       <span className="flex items-center gap-10">
@@ -86,27 +87,6 @@ interface PlotProps {
   limit: number
 }
 
-function OutageBands({ axis, outages }: Pick<PlotProps, 'axis' | 'outages'>) {
-  const { position, end } = axis
-
-  return (
-    <>
-      {outages.map(({ start, end: restored }) => {
-        const duration = position(restored ?? end) - position(start)
-        if (duration <= 0) return null
-
-        return (
-          <div
-            key={start}
-            className="absolute h-full border-l-[0.15rem] border-dashed border-outage bg-outage/15"
-            style={{ left: `${100 * position(start)}%`, width: `${duration * 100}%` }}
-          />
-        )
-      })}
-    </>
-  )
-}
-
 function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds }: PlotProps) {
   const { bucketMs, position } = axis
   const height = signed ? 175 : 183
@@ -134,34 +114,27 @@ function Plot({ history, outages, axis, stale, signed, limit, gapMs, thresholds 
   }
 
   return (
-    <div className="ml-97 font-number tabular-nums text-muted narrow:ml-100 narrow:mr-40">
-      <div className="relative h-(--plot-height)">
-        {labels.map((label, index) => (
-          <div
-            key={label}
-            style={{ top: `${50 * index}%` }}
-            className={`absolute w-full border-t
+    <PlotFrame axis={axis} outages={outages}>
+      {labels.map((label, index) => (
+        <div
+          key={label}
+          style={{ top: `${50 * index}%` }}
+          className={`absolute w-full border-t
               ${signed && index === 1 ? 'border-[#617387]' : 'border-line'}`}
-          >
-            <span className="absolute right-full mr-18 -translate-y-1/2 text-scale narrow:mr-12">
-              {label}
-            </span>
-          </div>
-        ))}
+        >
+          <span className="absolute right-full mr-18 -translate-y-1/2 text-scale narrow:mr-12">
+            {label}
+          </span>
+        </div>
+      ))}
 
-        <TimeGrid axis={axis} />
-        <OutageBands axis={axis} outages={outages} />
+      <svg aria-hidden="true" className="absolute size-full overflow-visible">
+        <Trace series={primary} {...chart} />
+        <Trace series={secondary} {...chart} />
+      </svg>
 
-        <svg aria-hidden="true" className="absolute size-full overflow-visible">
-          <Trace series={primary} {...chart} />
-          <Trace series={secondary} {...chart} />
-        </svg>
-
-        <Crosshair series={[primary, secondary]} x={x} y={y} width={width} height={height} />
-      </div>
-
-      <TimeAxis axis={axis} />
-    </div>
+      <Crosshair series={[primary, secondary]} x={x} y={y} width={width} height={height} />
+    </PlotFrame>
   )
 }
 
@@ -180,9 +153,10 @@ export function History(props: HistoryProps) {
   return (
     <section
       aria-label="Power history"
-      className="col-start-1 row-start-1 row-span-2 narrow:row-auto narrow:mt-24"
+      className={`col-start-1 row-start-1 flex min-h-0 flex-col narrow:mt-24
+        ${props.sidebar ? 'row-span-2' : ''}`}
     >
-      <div className="flex h-34 items-center gap-52 pl-6 narrow:h-auto narrow:gap-32 narrow:pl-0">
+      <div className="flex h-42 items-center gap-44 pl-6 narrow:h-auto narrow:gap-32 narrow:pl-0">
         <Legend name="Solar" color="text-solar" />
         <Legend name="Home" color="text-home" />
 
@@ -194,12 +168,10 @@ export function History(props: HistoryProps) {
         />
       </div>
 
-      <div className="mt-39 narrow:mt-42">
-        <Plot {...plots} limit={generation} signed={false} />
-      </div>
+      <Plot {...plots} limit={generation} signed={false} />
 
       <div
-        className="mt-27 flex h-34 items-center gap-x-52 pl-6
+        className="mt-(--chart-gap) flex h-42 items-center gap-x-44 pl-6
         narrow:mt-48 narrow:h-auto phone:flex-wrap narrow:gap-x-32 narrow:pl-0"
       >
         <Legend name="Battery" color="text-battery" />
@@ -208,9 +180,7 @@ export function History(props: HistoryProps) {
         <Directions />
       </div>
 
-      <div className="mt-31 narrow:mt-42">
-        <Plot {...plots} limit={exchange} signed />
-      </div>
+      <Plot {...plots} limit={exchange} signed />
     </section>
   )
 }
