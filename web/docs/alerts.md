@@ -75,8 +75,12 @@ Opening another tab, reconnecting or changing the range never restarts it.
 
 After that first reading, the site total must reach `minimumW` in absolute watts
 and stay in the same direction for `confirmMs`. An update from another measurement never
-counts as a new grid reading. Missing, reversed or quieter flow breaks a
-candidate run, as does a gap longer than the 2.5-second alignment window.
+counts as a new grid reading. A missing sweep pauses confirmation for up to
+five seconds. Only time between consecutive real observations within the
+2.5-second alignment window counts. A held display value cannot establish
+or renew Online. A gap over five seconds, a reversal or a reading below the
+threshold restarts confirmation.
+
 The example threshold is ten increments at the calibrated 10 W resolution.
 Treat it as a starting noise guard and check your own meter's residuals.
 

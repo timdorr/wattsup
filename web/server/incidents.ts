@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { Grid, Reading } from '../model.ts'
+import { powerHoldMs, type Grid, type Reading } from '../model.ts'
 import { rangeSpec } from '../ranges.ts'
 
 import { createDelivery, type Outbox } from './delivery.ts'
@@ -61,7 +61,8 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
   let lastMeter = -Infinity
   let confirmed = -Infinity
   let direction = 0
-  let since = 0
+  let sustainedMs = 0
+  let paused = false
 
   function reset() {
     confirmed = -Infinity
@@ -69,10 +70,15 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
   }
 
   function observe(reading: Reading, now: number) {
+    if (!exchange) return false
+
+    if (reading.grid === null) {
+      paused = true
+      return false
+    }
+
     const at = reading.gridAt === undefined ? reading.at : reading.gridAt
     if (
-      !exchange ||
-      reading.grid === null ||
       !Number.isFinite(reading.grid) ||
       at === null ||
       !Number.isFinite(at) ||
@@ -86,26 +92,26 @@ function exchangeEvidence({ exchange, staleMs }: Options) {
     const meaningful = Math.abs(reading.grid) >= exchange.minimumW
     if (at <= lastMeter) return meaningful
 
-    // Two isolated spikes on opposite sides of a missed sweep are not
-    // sustained flow. A longer gap invalidates a prior confirmation too.
-    const first = lastMeter === -Infinity
-    if (at - lastMeter > staleMs) reset()
-    else if (at - lastMeter > skewMs) direction = 0
+    const elapsed = at - lastMeter
+    if (elapsed > staleMs) reset()
 
     // Start Online on the first fresh nonzero meter sample, even below
     // the noise threshold. A gap or an expired hold never re-arms this.
-    if (first && reading.grid !== 0) confirmed = at
-    lastMeter = at
+    if (lastMeter === -Infinity && reading.grid !== 0) confirmed = at
 
-    // A polarity reversal, a missing meter or a quiet observation breaks
-    // the candidate run. Only another sustained run can extend the hold.
+    // Pause a pending run through brief missing sweeps. Only consecutive
+    // real meter observations contribute time or renew an inference.
     const sign = meaningful ? Math.sign(reading.grid) : 0
-    if (sign !== direction) {
-      direction = sign
-      since = at
+    if (!sign || sign !== direction || elapsed > powerHoldMs) {
+      sustainedMs = 0
+    } else if (!paused && elapsed <= skewMs) {
+      sustainedMs += elapsed
+      if (sustainedMs >= exchange.confirmMs) confirmed = at
     }
 
-    if (direction && at - since >= exchange.confirmMs) confirmed = at
+    direction = sign
+    lastMeter = at
+    paused = false
     return meaningful
   }
 

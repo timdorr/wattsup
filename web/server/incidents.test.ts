@@ -153,10 +153,46 @@ test.each([100, -100])(
   },
 )
 
-test('noise, changes of direction and missing data restart pending confirmation', () => {
+test('a missing grid sweep pauses confirmation without crediting the gap', () => {
+  start(undefined, exchange)
+  flow(0, 0)
+  flow(1, -500)
+  flow(2, -500)
+  flow(3, -500)
+
+  for (let i = 4; i <= 7; i++) expect(flow(i, null).state).toBe('unknown')
+  expect(flow(8, -500).state).toBe('unknown')
+  expect(flow(9, -500).evidence).toBe('inferred')
+
+  for (let i = 10; i <= 14; i++) expect(flow(i, null).state).toBe('up')
+  expect(messages).toEqual([])
+})
+
+test('a longer gap or reversal discards the previous confirmation progress', () => {
+  start(undefined, exchange)
+  flow(0, 0)
+  for (let i = 1; i <= 3; i++) flow(i, 500)
+  flow(4, null)
+  expect(flow(9, 500).state).toBe('unknown')
+  expect(flow(10, 500).state).toBe('unknown')
+  flow(11, null)
+  expect(flow(12, -500).state).toBe('unknown')
+  expect(flow(14, -500).state).toBe('unknown')
+  expect(flow(15, -500).state).toBe('up')
+})
+
+test('a pair of isolated spikes cannot confirm a connection across a missing sweep', () => {
+  start(undefined, exchange)
+  flow(0, 0)
+  for (let i = 1; i <= 12; i++) {
+    expect(flow(i, i % 2 ? 500 : null).state).toBe('unknown')
+  }
+})
+
+test('noise and changes of direction restart pending confirmation', () => {
   start(undefined, exchange)
   expect(flow(-1, 0).state).toBe('unknown')
-  const readings = [99, -99, 99, -99, 100, 500, -500, -100, null, -500, -500, -500]
+  const readings = [99, -99, 99, -99, 100, 500, -500, -100, 0, -500, -500, -500]
   readings.forEach((watts, i) => expect(flow(i, watts).state).toBe('unknown'))
   expect(flow(12, -500).state).toBe('up')
 
