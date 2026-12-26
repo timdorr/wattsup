@@ -2,11 +2,19 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import postgres from 'postgres'
 
-import type { Bucket, Reading } from '../model.ts'
+import type { Reading } from '../model.ts'
 import { defaultRange, rangeOptions, rangeSpec, type RangeKey } from '../ranges.ts'
 
 import { openArchive } from './archive.ts'
-import { archiveStart, compactHour, createHistory, hotStart, maxGap } from './history.ts'
+import { maxGap } from './batteryEnergy.ts'
+import {
+  type ArchivedBlock,
+  archiveStart,
+  block,
+  compactHour,
+  createHistory,
+  hotStart,
+} from './history.ts'
 import { type Metric, readings, skewMs } from './measurements.ts'
 import type { Site } from './site.ts'
 
@@ -107,6 +115,7 @@ export function telemetry(
   const history = createHistory(site.timeZone)
   const startup = { from: 0, until: 0 }
   const pending = new Set(rangeOptions)
+  const edges = new Map<RangeKey, { start: number; rows: Reading[] }>()
   let started: number | undefined
   let newest: number | undefined
   let cutoff = -Infinity
@@ -119,8 +128,26 @@ export function telemetry(
     return readings(site, rows, start)
   }
 
-  async function save(buckets: Bucket[]) {
-    const start = buckets[0].at
+  // The left edge moves every second. Whole archived blocks cannot tell us
+  // the exact integral within that block. Keep just the current and next
+  // five minutes for each old edge, prefetched by the one history worker.
+  function edgeStart(key: RangeKey) {
+    if (newest === undefined || site.battery.capacityKwh === undefined) return
+
+    const start = newest - rangeSpec(key).windowMs
+    if (start < cutoff) return Math.floor(start / block) * block
+  }
+
+  function nextEdge() {
+    for (const key of rangeOptions) {
+      if (pending.has(key)) continue
+      const start = edgeStart(key)
+      if (start !== undefined && start !== edges.get(key)?.start) return { key, start }
+    }
+  }
+
+  async function save(buckets: ArchivedBlock[]) {
+    const start = buckets[0].chart.at
     if (newest === undefined || newest < start + hour) return
 
     try {
@@ -166,8 +193,17 @@ export function telemetry(
   async function fill(now: number) {
     busy = true
     try {
-      while (!stopped && (repair || startup.until > startup.from)) {
+      while (!stopped) {
+        const edge = nextEdge()
+        if (edge && !repair) {
+          const rows = await page(edge.start - maxGap, edge.start + 2 * block)
+          edges.set(edge.key, { start: edge.start, rows })
+          await wait(10)
+          continue
+        }
+
         const job = repair ?? startup
+        if (job.until <= job.from) break
         const end = job.until
         let start: number
 
@@ -221,20 +257,29 @@ export function telemetry(
         from: Math.max(archiveStart(now), Math.min(from, repair?.from ?? Infinity)),
         until: start + liveWindow,
       }
+
+      for (const [key, edge] of edges) {
+        if (edge.start + 2 * block >= repair.from) edges.delete(key)
+      }
     }
 
-    if (!busy && (repair || startup.until > startup.from)) void fill(now)
+    const fresh = latest && (newest === undefined || latest.at > newest)
+    if (fresh) newest = latest.at
+    if (!busy && (repair || startup.until > startup.from || nextEdge())) void fill(now)
 
-    if (!latest || (newest !== undefined && latest.at <= newest)) return []
-    newest = latest.at
-    return [latest]
+    return fresh ? [latest] : []
   }
 
   function summary(now: number, key: RangeKey = defaultRange) {
+    const start = edgeStart(key)
+    const edge = edges.get(key)
+    const ready =
+      start === undefined || (edge && edge.start <= start && start < edge.start + 2 * block)
     return {
-      ...history.summary(now, key),
+      ...history.summary(now, key, ready ? edge?.rows : undefined),
       historyLoading:
         pending.has(key) ||
+        !ready ||
         (repair !== undefined && repair.until > now - rangeSpec(key).windowMs),
     }
   }

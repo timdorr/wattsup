@@ -1,8 +1,12 @@
+import { setTimeout as wait } from 'node:timers/promises'
+
 import { expect, test, vi } from 'vitest'
 
 import { skewMs, type Metric } from './measurements.ts'
 import { telemetry } from './postgres.ts'
 import { readSite } from './site.ts'
+
+vi.mock('node:timers/promises', { spy: true })
 
 const site = readSite('site.example.json')
 
@@ -94,5 +98,45 @@ test('a blocked history page neither races live polling nor spawns work per view
   } finally {
     source.stop()
     blocked.resolve([])
+  }
+})
+
+test('the shared reader prefetches the next rolling edge and cannot be triggered by viewers', async () => {
+  vi.mocked(wait).mockResolvedValue(undefined)
+  const width = 48 * 3_600_000
+  const at = 299_500
+  let last = width + at
+
+  const battery = (ms: number) => sample(ms).map((row) => ({ ...row, register_address: 190 }))
+  const points = [battery(at - 1_000), battery(at + 2_000), battery(at + 4_000)].flat()
+  const live = async () => battery(last)
+  const load = vi.fn(async (from: number, to: number) =>
+    points.filter((row) => row.time.getTime() >= from && row.time.getTime() < to),
+  )
+  const configured = { ...site, battery: { ...site.battery, capacityKwh: 100 } }
+  const source = telemetry(configured, live, load)
+
+  try {
+    await source.poll(last + 50)
+    await vi.waitFor(() => expect(source.summary(last + 50, '2d').historyLoading).toBe(false))
+    const first = source.summary(last + 50, '2d')
+    expect(first.historyLoading).toBe(false)
+    expect(first.batteryEnergy.coveredMs).toBe(4000)
+
+    const calls = load.mock.calls.length
+    for (let i = 0; i < 10; i++) {
+      expect(source.summary(last + 50, '2d').batteryEnergy).toEqual(first.batteryEnergy)
+    }
+    expect(load).toHaveBeenCalledTimes(calls)
+
+    last += 1_000
+    await source.poll(last + 50)
+    const next = source.summary(last + 50, '2d')
+    expect(next.historyLoading).toBe(false)
+    // The moving start loses one second, while the live edge gains it.
+    expect(next.batteryEnergy.coveredMs).toBe(4000)
+  } finally {
+    source.stop()
+    vi.mocked(wait).mockRestore()
   }
 })

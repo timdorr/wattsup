@@ -1,13 +1,17 @@
-import type { Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
+import type { BatteryEnergy, Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
 import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { midnight } from '../time.ts'
 
-const block = 5 * 60_000
-const hour = 3_600_000
+import {
+  addBatterySample,
+  type BatteryBlock,
+  combineBattery,
+  emptyBatteryBlock,
+  maxGap,
+} from './batteryEnergy.ts'
 
-// Allow two staggered retries (p99 device interval ~7.6 s). Only interpolate
-// between measured endpoints. A longer break contributes no energy.
-export const maxGap = 15_000
+export const block = 5 * 60_000
+const hour = 3_600_000
 
 function floor(time: number, size: number) {
   return Math.floor(time / size) * size
@@ -157,12 +161,23 @@ function include(bucket: Bucket, row: Reading | Bucket) {
   }
 }
 
+export interface ArchivedBlock {
+  chart: Bucket
+  battery: BatteryBlock
+}
+
 export function compactHour(rows: Reading[], start: number) {
-  const result = Array.from({ length: hour / block }, (_, i) => emptyBucket(start + i * block))
+  const result = Array.from({ length: hour / block }, (_, i) => ({
+    chart: emptyBucket(start + i * block),
+    battery: emptyBatteryBlock(),
+  }))
 
   for (const row of rows) {
-    const bucket = result[Math.floor((row.at - start) / block)]
-    if (bucket) include(bucket, row)
+    const entry = result[Math.floor((row.at - start) / block)]
+    if (!entry) continue
+
+    include(entry.chart, row)
+    addBatterySample(entry.battery, row)
   }
 
   return result
@@ -181,7 +196,8 @@ export function archiveStart(now: number) {
 export function createHistory(timeZone: string) {
   const frames = new Map<number, Reading>()
   const totals = new Map<number, { energy: Today; power: PowerPoint }>()
-  const closed = new Map<number, Bucket>()
+  const closed = new Map<number, ArchivedBlock>()
+  const batteryBlocks = new Map<number, BatteryBlock>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
   let earliest = Infinity
@@ -199,6 +215,7 @@ export function createHistory(timeZone: string) {
       if (existing && existing.at > row.at) continue
 
       frames.set(second, row)
+      batteryBlocks.delete(floor(row.at, block))
       earliest = Math.min(earliest, second)
       latest = Math.max(latest, row.at)
       for (const [width, cache] of charts) cache.delete(floor(row.at, width))
@@ -275,8 +292,42 @@ export function createHistory(timeZone: string) {
     return { at: nearest.at, solar, home, battery, grid, soc }
   }
 
-  function archive(buckets: Bucket[]) {
-    for (const bucket of buckets) closed.set(bucket.at, bucket)
+  function archive(entries: ArchivedBlock[]) {
+    for (const entry of entries) closed.set(entry.chart.at, entry)
+  }
+
+  function completedBatteryBlock(at: number) {
+    const cached = closed.get(at)?.battery ?? batteryBlocks.get(at)
+    if (cached) return cached
+    if (at + block <= earliest) return
+
+    const result = emptyBatteryBlock()
+    for (const row of range(at, at + block - 1)) addBatterySample(result, row)
+    batteryBlocks.set(at, result)
+    return result
+  }
+
+  function batteryEnergy(start: number, end: number, edge?: Reading[]): BatteryEnergy {
+    // The first block is usually partial. Include the preceding observation
+    // so a trapezoid crossing the window boundary can be clipped exactly.
+    const first = floor(start, block)
+    const total = emptyBatteryBlock()
+    const leading = edge ?? range(first - maxGap, first + block - 1)
+    for (const row of leading) {
+      if (row.at < first + block) addBatterySample(total, row, start)
+    }
+
+    // Reuse complete blocks regardless of chart resolution. Joining the
+    // endpoints handles both bucket crossings and gaps between hours.
+    const last = floor(end, block)
+    for (let at = first + block; at < last; at += block) {
+      const part = completedBatteryBlock(at)
+      if (part) combineBattery(total, part, start)
+    }
+
+    // Include the observation at the rolling end, never extrapolate past it.
+    for (const row of range(last, end)) addBatterySample(total, row, start)
+    return { wattHours: total.wattHours, coveredMs: total.coveredMs }
   }
 
   function expire(now: number) {
@@ -300,6 +351,7 @@ export function createHistory(timeZone: string) {
     earliest = Math.max(earliest, cutoff)
     for (const time of frames.keys()) if (time < cutoff) frames.delete(time)
     for (const time of closed.keys()) if (time < oldest) closed.delete(time)
+    for (const time of batteryBlocks.keys()) if (time < cutoff) batteryBlocks.delete(time)
     for (const cache of charts.values()) cache.clear()
 
     return compacted
@@ -313,7 +365,7 @@ export function createHistory(timeZone: string) {
     charts.set(width, cache)
 
     function segment(at: number) {
-      const archived = width === block ? closed.get(at) : undefined
+      const archived = width === block ? closed.get(at)?.chart : undefined
       const known = archived ?? cache.get(at)
       if (known) return known
 
@@ -337,9 +389,13 @@ export function createHistory(timeZone: string) {
     })
   }
 
-  function summary(now: number, key: RangeKey = defaultRange) {
+  function summary(now: number, key: RangeKey = defaultRange, edge?: Reading[]) {
     const end = Number.isFinite(latest) ? Math.min(now, latest) : now
-    return { history: chart(end, key), ...daily(now) }
+    return {
+      history: chart(end, key),
+      ...daily(now),
+      batteryEnergy: batteryEnergy(end - rangeSpec(key).windowMs, end, edge),
+    }
   }
 
   return { record, archive, expire, summary, observation }

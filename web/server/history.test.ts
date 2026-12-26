@@ -216,3 +216,116 @@ test('inspection snaps to the nearest observed frame and never fills missing val
   expect(history.observation(100, '1h')).toBeNull()
   expect(history.observation(100, '3h')?.at).toBe(100)
 })
+
+const hour = 3_600_000
+
+function power(at: number, battery: number | null): Reading {
+  return { ...frame(at), battery }
+}
+
+test('signed energy includes idle time and excludes the same holes from energy and coverage', () => {
+  const history = createHistory('UTC')
+  history.record([
+    power(0, -10_000),
+    power(5_000, -10_000),
+    power(7_000, null),
+    power(14_000, 0),
+    power(25_000, 0),
+    power(30_000, 6_000),
+    power(60_000, 6_000),
+    power(63_000, 6_000),
+  ])
+
+  const { batteryEnergy } = history.summary(63_000)
+  expect(batteryEnergy.coveredMs).toBe(33_000)
+  expect(batteryEnergy.wattHours).toBeCloseTo((-50_000 - 45_000 + 15_000 + 18_000) / 3600, 10)
+
+  // Both new intervals tie the 15 second gap limit exactly.
+  history.record([power(45_000, 6_000)])
+  const filled = history.summary(63_000).batteryEnergy
+  expect(filled.coveredMs).toBe(63_000)
+  expect(filled.wattHours).toBeCloseTo(batteryEnergy.wattHours + 50, 10)
+})
+
+test('a partial first interval, crossing between blocks and the live tail are counted exactly once', () => {
+  const history = createHistory('UTC')
+  history.record([
+    power(1_000, -1_200),
+    power(9_000, 2_800),
+    power(296_000, 2_500),
+    power(307_000, 5_500),
+    power(hour - 4_000, 5_000),
+    power(hour + 3_000, 3_000),
+  ])
+
+  // The start is t=3s with an interpolated value of -200 W.
+  const result = history.summary(hour + 3_000, '1h').batteryEnergy
+  expect(result.coveredMs).toBe(24_000)
+  expect(result.wattHours).toBeCloseTo((6 * 1_300 + 11 * 4_000 + 7 * 4_000) / 3600, 10)
+
+  history.record([power(301_000, -4_000)])
+  const repaired = history.summary(hour + 3_000, '1h').batteryEnergy
+  expect(repaired.coveredMs).toBe(result.coveredMs)
+  expect(repaired.wattHours).toBeCloseTo((6 * 1_300 - 5 * 750 + 6 * 750 + 7 * 4_000) / 3600, 10)
+
+  // Moving the window to t=5s clips the first slope again. The trailing
+  // missing battery measurement is never extrapolated.
+  history.record([power(hour + 5_000, null)])
+  const shifted = history.summary(hour + 5_000, '1h').batteryEnergy
+  expect(shifted.coveredMs).toBe(22_000)
+  expect(shifted.wattHours).toBeCloseTo(repaired.wattHours - (2 * 300) / 3600, 10)
+})
+
+test('a fully covered mixed three-hour window has the same signed integral after downsampling', () => {
+  const history = createHistory('UTC')
+  const rows: Reading[] = []
+  for (let at = 0; at <= 3 * hour; at += 10_000) {
+    // A ramp centered at 2 h has the same area as a step at 2 h.
+    if (at === 2 * hour) {
+      rows.push(power(at, -2500))
+    } else {
+      rows.push(power(at, at < 2 * hour ? -10_000 : 5000))
+    }
+  }
+  history.record(rows)
+  const short = history.summary(3 * hour, '1h').batteryEnergy
+  expect(short.coveredMs).toBe(hour)
+  expect(short.wattHours).toBeGreaterThan(4900)
+
+  for (const key of ['3h', '6h', '12h', '24h', '2d', '7d', '14d', '30d'] as const) {
+    const { batteryEnergy } = history.summary(3 * hour, key)
+    expect(batteryEnergy.coveredMs).toBe(3 * hour)
+    expect(batteryEnergy.wattHours).toBeCloseTo(-15_000, 8)
+  }
+})
+
+test('exact rolling edges survive old-hour compaction and cross both hour and hot history boundaries', () => {
+  const history = createHistory('UTC')
+  const end = 48 * hour + 6_000
+  const edge = [power(1000, -2_000), power(11_000, 8_000), power(295_000, 500)]
+  const rows = [
+    ...edge,
+    power(305_000, -2_000),
+    power(hour - 2_000, 6000),
+    power(hour + 3_000, -6000),
+    power(22 * hour - 1_000, 7000),
+    power(22 * hour + 2_000, 2000),
+    power(end - 6_000, 2_500.25),
+    power(end, 2_500.25),
+  ]
+  history.record(rows)
+  const before = history.summary(end, '2d').batteryEnergy
+  expect(before.coveredMs).toBe(29_000)
+  expect(before.wattHours).toBeCloseTo(
+    (5 * 5500 - 10 * 750 + 3 * 4500 + 6 * 2500.25) / 3600,
+    10,
+  )
+
+  const archived = history.expire(end)
+  expect(history.summary(end, '2d', edge).batteryEnergy).toEqual(before)
+
+  const restored = createHistory('UTC')
+  for (const blocks of archived) restored.archive(blocks)
+  restored.record(rows.filter((row) => row.at >= 22 * hour))
+  expect(restored.summary(end, '2d', edge).batteryEnergy).toEqual(before)
+})
