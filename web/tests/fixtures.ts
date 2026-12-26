@@ -2,6 +2,7 @@ import type { Bucket, Reading, Snapshot, Values } from '../model.ts'
 import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { addBatterySample, emptyBatteryBlock } from '../server/batteryEnergy.ts'
 import { chargingWindow, compareWithWindow } from '../server/chargingWindow.ts'
+import { recentPower } from '../server/measurements.ts'
 import { predictBattery } from '../server/prediction.ts'
 import { defaultThresholds } from '../thresholds.ts'
 
@@ -293,6 +294,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
   const prediction = fixturePrediction(scene, range, reading.soc, at)
 
   return {
+    recentPower: recentPower([current]),
     prediction: compareWithWindow(prediction, current, nextCharge(at)),
     dailyPower: daily(time, scene),
     chartGapMs: 15_000,

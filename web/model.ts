@@ -10,8 +10,17 @@ export interface Values {
   soc: number | null
 }
 
+export const powerHoldMs = 5000
+
+export type PowerChannel = Exclude<keyof Values, 'soc'>
+
+export type RecentPower = Partial<Record<PowerChannel, { at: number; watts: number }>>
+
 export interface Reading extends Values {
   at: number
+  solarAt?: number | null
+  homeAt?: number | null
+  batteryAt?: number | null
   gridAt?: number | null
   socAt?: number | null
   utility: 'up' | 'down' | 'isolated' | 'conflict' | null
@@ -70,6 +79,7 @@ export interface Grid {
 
 export interface Snapshot {
   reading: Reading | null
+  recentPower: RecentPower
   prediction: BatteryPrediction | null
   grid: Grid
   range: RangeKey

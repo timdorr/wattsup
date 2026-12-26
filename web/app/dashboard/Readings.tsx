@@ -1,4 +1,4 @@
-import type { Snapshot } from '../../model'
+import { powerHoldMs, type PowerChannel, type Snapshot } from '../../model'
 import { powerColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
@@ -141,31 +141,44 @@ function Tile(props: TileProps) {
 
 export function Readings({
   snapshot,
+  now,
   stale,
   clock,
 }: {
   snapshot: Snapshot
+  now: number
   stale: boolean
   clock: Intl.DateTimeFormat
 }) {
-  const { grid, reading, thresholds } = snapshot
+  const { grid, reading, thresholds, recentPower } = snapshot
   const shared = { stale, thresholds }
   const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
+
+  function watts(key: PowerChannel) {
+    // During a site failure the tiles show labeled last readings instead.
+    if (stale) return reading?.[key] ?? null
+
+    const sample = recentPower[key]
+    if (!sample || now - sample.at > powerHoldMs || sample.at > now) return null
+    if (key === 'grid' && grid.since !== null && sample.at < grid.since) return null
+
+    return sample.watts
+  }
 
   return (
     <div
       className="grid grid-cols-4 border-b-[0.1rem] border-line p-(--reading-padding)
         phone:grid-cols-2 phone:gap-y-40"
     >
-      <Tile name="Solar" watts={reading?.solar ?? null} {...shared} />
+      <Tile name="Solar" watts={watts('solar')} {...shared} />
 
-      <Tile name="Home" watts={reading?.home ?? null} {...shared} />
+      <Tile name="Home" watts={watts('home')} {...shared} />
 
-      <Tile name="Battery" watts={reading?.battery ?? null} {...shared} />
+      <Tile name="Battery" watts={watts('battery')} {...shared} />
 
       <Tile
         name="Grid"
-        watts={reading?.grid ?? null}
+        watts={watts('grid')}
         {...shared}
         online={!stale && grid.state === 'up'}
         down={!stale && grid.state === 'down'}

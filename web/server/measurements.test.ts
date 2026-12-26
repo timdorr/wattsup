@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { type Metric, readings } from './measurements.ts'
+import { type Metric, readings, recentPower } from './measurements.ts'
 import { parseSite, readSite } from './site.ts'
 
 const site = readSite('site.example.json')
@@ -41,6 +41,9 @@ describe('site measurements', () => {
       home: 4400,
       battery: -400,
       grid: 0,
+      solarAt: 2200,
+      homeAt: 2000,
+      batteryAt: 2250,
       gridAt: 2050,
       soc: 65,
       socAt: 2300,
@@ -66,7 +69,52 @@ describe('site measurements', () => {
     const next = sweep(1, 2900).filter((row) => row.register_address === 186)
 
     const frames = readings(site, [...rows, ...next], 0)
-    expect(frames.at(-1)).toMatchObject({ at: 3000, gridAt: 2050, grid: 0 })
+    expect(frames.at(-1)).toMatchObject({
+      at: 3000,
+      solarAt: 3000,
+      homeAt: 2000,
+      batteryAt: 2250,
+      gridAt: 2050,
+      grid: 0,
+    })
+  })
+
+  test('partial sweeps update only measured display values and never rewind a channel', () => {
+    const first = readings(site, samples(), 0).at(-1)!
+    const before = recentPower([first])
+    const power = recentPower(
+      [
+        {
+          ...first,
+          at: 3500,
+          home: 0,
+          homeAt: 3400,
+          battery: 600,
+          batteryAt: 3300,
+          grid: null,
+          solar: null,
+        },
+        {
+          ...first,
+          at: 4100,
+          home: null,
+          battery: null,
+          grid: -250,
+          gridAt: 3900,
+          solar: null,
+        },
+      ],
+      before,
+    )
+
+    expect(power).toEqual({
+      solar: { watts: 4800, at: 2200 },
+      home: { watts: 0, at: 3400 },
+      battery: { watts: 600, at: 3300 },
+      grid: { watts: -250, at: 3900 },
+    })
+    expect(before.home).toEqual({ watts: 4400, at: 2000 })
+    expect(recentPower([first], power)).toEqual(power)
   })
 
   test('uses signed watts per unit and only enabled PV inputs', () => {

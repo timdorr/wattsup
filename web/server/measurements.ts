@@ -1,4 +1,4 @@
-import type { Reading } from '../model.ts'
+import type { Reading, RecentPower } from '../model.ts'
 
 import type { Site } from './site.ts'
 
@@ -52,6 +52,9 @@ function aggregate(
   cutoff: number,
 ): Reading | null {
   let at = -Infinity
+  let solarAt: number | null = null
+  let homeAt: number | null = null
+  let batteryAt: number | null = null
   let gridAt: number | null = null
   let socAt: number | null = null
   let hasPowerInput = false
@@ -90,8 +93,11 @@ function aggregate(
 
     if (!complete) return null
 
-    // A later PV or SOC observation can advance the frame without a new
-    // grid observation. It must never advance a connectivity confirmation.
+    // A later update on one channel must not refresh another channel's
+    // display lifetime or advance a grid confirmation.
+    if (name === 'solar') solarAt = measured
+    if (name === 'home') homeAt = measured
+    if (name === 'battery') batteryAt = measured
     if (name === 'grid') gridAt = measured
     at = Math.max(at, measured)
 
@@ -117,6 +123,9 @@ function aggregate(
     home,
     battery,
     grid,
+    solarAt,
+    homeAt,
+    batteryAt,
     gridAt,
     soc,
     socAt: soc === null ? null : socAt,
@@ -159,4 +168,23 @@ export function readings(site: Site, rows: Metric[], from: number): Reading[] {
 
   flush()
   return frames
+}
+
+// The top row can show values from different sweeps. Keep them separate
+// from the aligned frames used by the API, history, predictions and alerts.
+export function recentPower(rows: Reading[], previous: RecentPower = {}): RecentPower {
+  const latest = { ...previous }
+
+  for (const row of rows) {
+    for (const key of ['solar', 'home', 'battery', 'grid'] as const) {
+      const watts = row[key]
+      const measured = row[`${key}At`]
+      const at = measured === undefined ? row.at : measured
+      if (watts === null || at === null || at < (latest[key]?.at ?? -Infinity)) continue
+
+      latest[key] = { watts, at }
+    }
+  }
+
+  return latest
 }

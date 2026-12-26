@@ -25,6 +25,7 @@ function setup(loading = false, chartLoading = loading) {
     poll,
     observation: () => null,
     summary: (_now: number, range: string = '1h') => ({
+      recentPower: {},
       dailyPower: [],
       batteryEnergy:
         range === '1h'

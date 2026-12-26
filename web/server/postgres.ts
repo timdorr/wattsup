@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import postgres from 'postgres'
 
-import type { Bucket, Reading } from '../model.ts'
+import type { Bucket, Reading, RecentPower } from '../model.ts'
 import {
   defaultRange,
   predictionRange,
@@ -14,7 +14,7 @@ import {
 import { openArchive } from './archive.ts'
 import { maxGap } from './batteryEnergy.ts'
 import { archiveStart, compactHour, createHistory, hotStart } from './history.ts'
-import { type Metric, readings, skewMs } from './measurements.ts'
+import { type Metric, readings, recentPower, skewMs } from './measurements.ts'
 import type { Site } from './site.ts'
 
 const minute = 60_000
@@ -116,6 +116,7 @@ export function telemetry(
   const pending = new Set(rangeOptions)
   let started: number | undefined
   let newest: number | undefined
+  let power: RecentPower = {}
   let cutoff = -Infinity
   let repair: Window | undefined
   let busy = false
@@ -203,6 +204,10 @@ export function telemetry(
     const start = Math.floor((now - liveWindow) / 1000) * 1000
     const rows = await pollLive(start, now)
     const batch = readings(site, rows, start)
+
+    // A flush can contain multiple sweeps. Save the latest valid total
+    // per channel before selecting the single live frame for the monitor.
+    power = recentPower(batch, power)
     history.record(batch)
 
     if (cutoff !== hotStart(now)) {
@@ -248,6 +253,7 @@ export function telemetry(
 
     return {
       ...history.summary(now, key),
+      recentPower: power,
       historyLoading: loading(key),
       predictionLoading: loading(predictionRange(key)),
     }

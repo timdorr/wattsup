@@ -19,6 +19,30 @@ function sample(time: number): Metric[] {
   }))
 }
 
+test('a partial latest sweep still supplies the last complete total to all dashboard ranges', async () => {
+  const now = Date.parse('2026-01-01T01:00:00Z')
+  const meters = sample(now - 3500)
+  const grid = sample(now - 500).map((row) => ({ ...row, register_address: 169, value: 0 }))
+  const query = vi.fn(async () => [...meters, ...grid])
+  const source = telemetry(site, query, async () => [])
+
+  try {
+    const [latest] = await source.poll(now)
+    expect(latest).toMatchObject({ home: null, grid: 0 })
+
+    const power = {
+      home: { at: now - 3500, watts: 4000 },
+      grid: { at: now - 500, watts: 0 },
+    }
+
+    expect(source.summary(now, '1h').recentPower).toEqual(power)
+    expect(source.summary(now, '30d').recentPower).toEqual(power)
+    expect(query).toHaveBeenCalledTimes(1)
+  } finally {
+    source.stop()
+  }
+})
+
 test('query failures, duplicates and historical backfill cannot advance live readings', async () => {
   const now = Date.parse('2026-01-01T01:00:00Z')
   const metrics = sample(now - 1000)

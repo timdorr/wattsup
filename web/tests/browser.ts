@@ -3,8 +3,10 @@ import { once } from 'node:events'
 import { test as base, type BrowserContextOptions, type Page } from '@playwright/test'
 import { createWaypointServer } from '@reduxjs/waypoint-server'
 
+import type { RecentPower, Values } from '../model.ts'
 import type { RangeKey } from '../ranges.ts'
 import { createEvents } from '../server/events.ts'
+import { recentPower } from '../server/measurements.ts'
 import { weatherUrl } from '../server/site.ts'
 
 import { fixture, fixtureObservation } from './fixtures.ts'
@@ -36,13 +38,21 @@ function createFeed() {
   const stream = createEvents()
   let scene = 'normal'
   let offset = 0
+  let changes: Partial<Values> = {}
+  let power: RecentPower = {}
 
   function snapshot(range?: RangeKey) {
     const data = fixture(scene, range)
+    // Match the service's freshness window, which outlasts the power tiles.
+    data.staleMs = 8000
     data.now += offset
     if (data.reading) {
       data.reading.at += offset
       data.reading.solar = (data.reading.solar ?? 0) + offset / 10
+      Object.assign(data.reading, changes)
+
+      power = recentPower([data.reading], power)
+      data.recentPower = power
     }
 
     return data
@@ -55,8 +65,11 @@ function createFeed() {
     events: (signal: AbortSignal, range: RangeKey) => stream.connect(signal, snapshot(range)),
     show(name: string) {
       scene = name
+      changes = {}
+      power = {}
     },
-    advance(ms: number) {
+    advance(ms: number, values: Partial<Values> = {}) {
+      changes = values
       offset += ms
       stream.publish(snapshot)
     },

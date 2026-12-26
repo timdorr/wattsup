@@ -66,7 +66,7 @@ export function Dashboard({
     >
       <IncidentBanner {...status} />
 
-      <Readings snapshot={snapshot} stale={stale} clock={clock} />
+      <Readings snapshot={snapshot} now={now} stale={stale} clock={clock} />
 
       <div
         data-two-rows={chart.axis.twoRows}

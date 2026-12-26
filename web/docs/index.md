@@ -54,9 +54,10 @@ Use `?range=1h`, `3h`, `6h`, `12h`, `24h`, `2d`, `7d`, `14d` or `30d`. For examp
 Refresh, Back and Forward restore the URL's range. Missing, repeated or invalid values
 select the last hour. See [bucket widths and data coverage](measurements.md#rolling-chart-windows).
 
-The large numbers use [configurable colors](colors.md) for magnitude and direction.
-Icons and headings keep their category colors. The battery trace changes color with
-signed watts. Read discharge above zero and charging below it. The lavender line shows
+The four large numbers show the last valid power reading for up to five seconds
+per channel. A fresh zero takes effect immediately. The [colors](colors.md) reflect
+magnitude and direction. Icons and headings keep their category colors. The battery
+trace changes color with signed watts. Read discharge above zero and charging below it. The lavender line shows
 grid exchange.
 
 ## Read the battery estimate

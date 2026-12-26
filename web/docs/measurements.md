@@ -55,10 +55,18 @@ A missing required contribution makes only that total null. A usable frame needs
 site reading and some valid power input. For example, a shared battery percentage can remain
 usable when one inverter falls behind and the sums are unknown.
 
-If all four power totals drop out briefly, the display and API can retain a coherent complete
-reading until the 8-second freshness limit. It keeps its original measurement time. Independent
-fresh totals still take precedence over older ones. The incident evaluator sees the underlying
-observations, never repeated copies of the retained reading.
+The four dashboard power readings age independently. The live query saves the most
+recent valid total for each channel, including a real zero. It uses the latest
+contributing measurement time for that channel. A new reading on a different
+channel cannot refresh it. Each number stays visible for up to five seconds,
+including through a range change or stream interruption. Older readings return
+to N/A. Grid still shows Down or Unknown when appropriate.
+
+This display hold does not fill historical samples or feed the API, predictions or
+incident evaluator. The API retains its separate coherent-frame behavior. When all
+four power totals disappear together, it can keep a complete reading with its
+original timestamp until the site freshness limit (eight seconds by default).
+Independent fresh totals still take precedence over older ones.
 
 ## Rolling chart windows
 
