@@ -26,11 +26,6 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
   const hidePrediction =
     staleSoc || reconnecting || reading?.soc == null || pendingRange !== null
 
-  const showMargin =
-    !hidePrediction &&
-    snapshot.prediction?.state === 'discharging' &&
-    !!snapshot.prediction.gridCharge
-
   const end = grid.lastGood ?? reading?.at ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
   const chart = {
@@ -66,7 +61,6 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
         gapMs={chart.gapMs}
       >
         <div
-          data-margin={showMargin}
           data-two-rows={chart.axis.twoRows}
           className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
           gap-x-62 narrow:grid-cols-1 narrow:grid-rows-none"
@@ -74,6 +68,7 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
           <BatteryLevel
             {...chart}
             stale={staleSoc}
+            now={now}
             clock={clock}
             soc={reading?.soc ?? null}
             prediction={

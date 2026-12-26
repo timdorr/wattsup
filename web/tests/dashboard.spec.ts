@@ -32,7 +32,7 @@ const cases = {
   dip: ['11:42:00 AM', '2.7', '10.0', '4.0', 'Discharging', '3.3', 'Importing', '73%'],
   charge: ['36.0', '20.3', 'Charging', '10.1', 'Exporting', '46%'],
   discharge: ['29.8', '19.2', 'Discharging', '6.9', 'Importing', '16%'],
-  holding: ['Holding steady', '1h average'],
+  holding: ['Holding steady'],
   full: ['Fully charged', '100%'],
   reserve: ['At reserve', '20%'],
   outage: [
@@ -72,6 +72,8 @@ for (const [scenario, expected] of Object.entries(cases)) {
       await page.evaluate(() => document.fonts.ready)
       const dashboard = page.locator('main')
       for (const label of expected) await expect(dashboard).toContainText(label)
+
+      await expect(dashboard).not.toContainText(/\dh average/)
 
       const fits = await dashboard.evaluate((el) => {
         const { right, bottom } = el.getBoundingClientRect()

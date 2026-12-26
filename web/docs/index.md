@@ -27,15 +27,17 @@ grid exchange.
 
 When [battery capacity is configured](measurements.md#battery-time-estimates), the line
 under **Battery level** estimates the time to the charge limit or reserve. Hover, focus
-or tap it to see average power, remaining energy and time. The arrow follows net power
+or tap it to see the averaging interval, average power, remaining energy and time. The arrow follows net power
 over the last hour, three hours or six hours. Longer charts still show the full selected
 history and use a **6h average** for the estimate. Inspecting a past point leaves the
 estimate anchored to the current battery percentage.
 
-If a [grid charging window](measurements.md#grid-charging-window) is configured, a green
-check shows how long the battery should last past the start of that window. A coral
-warning shows how early it could reach reserve. This comparison appears only while
-discharging, outside the charging window, with a usable discharge estimate.
+With a [grid charging window](measurements.md#grid-charging-window), the second duration
+counts down to its start. For example, `5:50 to 20% - 2:55 to 11p` means 5 hours and
+50 minutes to reserve and 2 hours and 55 minutes until 11 PM. A green check means
+the battery should last until then. A coral warning means it may reach reserve first.
+The details show the time to spare or shortfall. This comparison appears only while
+discharging outside the charging window with a usable discharge estimate.
 
 ## Inspect a chart
 

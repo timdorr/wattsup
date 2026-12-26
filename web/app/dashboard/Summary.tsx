@@ -17,6 +17,7 @@ interface SummaryProps {
 }
 
 interface LevelProps {
+  now: number
   clock: Intl.DateTimeFormat
   range: RangeKey
   prediction: BatteryPrediction | null
@@ -29,6 +30,7 @@ interface LevelProps {
 }
 
 export function BatteryLevel({
+  now,
   clock,
   history,
   soc,
@@ -82,7 +84,12 @@ export function BatteryLevel({
       </div>
 
       {prediction && (
-        <Prediction prediction={prediction} range={predictionRange(range)} clock={clock} />
+        <Prediction
+          prediction={prediction}
+          range={predictionRange(range)}
+          clock={clock}
+          now={now}
+        />
       )}
 
       <div className={dense ? 'ml-76 narrow:ml-80' : ''}>

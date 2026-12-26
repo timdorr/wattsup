@@ -1,6 +1,10 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 import { test } from './browser.ts'
+
+function estimateButton(page: Page) {
+  return page.getByRole('button').filter({ hasText: /to (full|20%)/ })
+}
 
 test('changing the average changes the estimate without changing instantaneous power', async ({
   page,
@@ -8,9 +12,10 @@ test('changing the average changes the estimate without changing instantaneous p
 }) => {
   feed.show('mixed')
   await page.goto('/wattsup')
-  const estimate = page.getByRole('button', { name: /until/ })
-  await expect(estimate).toContainText('3h 23m until full')
-  await expect(estimate).toContainText('1h average')
+  const estimate = estimateButton(page)
+  await expect(estimate).toContainText('3:23 to full')
+  await expect(estimate).not.toContainText('average')
+
   await estimate.hover()
   const tooltip = page.getByRole('tooltip')
   await expect(tooltip).toContainText('10.0 kW')
@@ -19,23 +24,23 @@ test('changing the average changes the estimate without changing instantaneous p
   await expect(tooltip).toBeHidden()
 
   await page.getByLabel('History range').selectOption('3h')
-  await expect(estimate).toContainText('14h 51m until 20%')
-  await expect(estimate).toContainText('3h average')
+  await expect(estimate).toContainText('14:51 to 20%')
+  await expect(estimate).not.toContainText('average')
   await expect(page.getByText('Charging', { exact: true })).toBeVisible()
-  await expect(estimate).not.toContainText('11 PM')
+  await expect(estimate).not.toContainText('11p')
 
   await page.getByRole('slider', { name: 'Battery level history' }).press('ArrowLeft')
-  await expect(estimate).toContainText('14h 51m until 20%')
+  await expect(estimate).toContainText('14:51 to 20%')
   feed.advance(1000)
-  await expect(estimate).toContainText('3h average')
+  await expect(estimate).toContainText('14:51 to 20%')
 
   await page.goBack()
-  await expect(estimate).toContainText('3h 23m until full')
+  await expect(estimate).toContainText('3:23 to full')
 })
 
 for (const [scene, label] of [
-  ['normal', 'until full'],
-  ['mixed', 'until 20%'],
+  ['normal', 'to full'],
+  ['mixed', 'to 20%'],
   ['holding', 'Holding steady'],
   ['full', 'Fully charged'],
   ['reserve', 'At reserve'],
@@ -64,8 +69,9 @@ test('touch opens the projection details and tapping outside closes them', async
     viewport: { width: 390, height: 844 },
   })
   await page.goto('/wattsup?range=3h')
-  await page.getByRole('button', { name: /until/ }).tap()
+  await estimateButton(page).tap()
   const details = page.getByRole('tooltip')
+  await expect(details).toContainText('Average discharge (3h)')
   await expect(details).toContainText('89.1 kWh')
   await expect(details).toContainText('6.0 kW')
   await page.touchscreen.tap(50, 24)
@@ -82,8 +88,8 @@ for (const width of [1280, 1920]) {
     await page.setViewportSize({ width, height: (width * 9) / 16 })
     await page.goto('/wattsup?range=3h')
     await page.evaluate(() => document.fonts.ready)
-    const trigger = page.getByRole('button', { name: /until/ })
-    await expect(trigger).toContainText('14h 51m until 20%')
+    const trigger = estimateButton(page)
+    await expect(trigger).toContainText('14:51 to 20%')
     await page.screenshot({ path: info.outputPath(`mixed-${width}.png`) })
     await trigger.hover()
     await expect(page.getByRole('tooltip')).toBeVisible()
@@ -93,13 +99,13 @@ for (const width of [1280, 1920]) {
     await page.getByRole('slider', { name: 'Battery level history' }).hover()
     await expect(page.locator('[data-crosshair]')).toHaveCount(3)
     await expect(page.getByText('Estimated time remaining')).toBeHidden()
-    await expect(trigger).toContainText('14h 51m until 20%')
+    await expect(trigger).toContainText('14:51 to 20%')
   })
 }
 
-for (const [scene, margin] of [
-  ['evening', '3h 41m past 11 PM'],
-  ['shortfall', '1h 33m short of 11 PM'],
+for (const [scene, duration, outcome] of [
+  ['evening', '7:41', 'Time to spare'],
+  ['shortfall', '2:27', 'Shortfall'],
 ]) {
   for (const [width, height] of [
     [1280, 720],
@@ -111,8 +117,30 @@ for (const [scene, margin] of [
       await page.setViewportSize({ width, height })
       await page.goto('/wattsup')
       await page.evaluate(() => document.fonts.ready)
-      const estimate = page.getByRole('button', { name: /until/ })
-      await expect(estimate).toContainText(margin)
+      const estimate = estimateButton(page)
+      await expect(estimate).toHaveText(`${duration} to 20% - 4:00 to 11p`)
+
+      // All visible fragments should share a line and stay inside the battery column.
+      const fits = await estimate.evaluate((button) => {
+        const bounds = button.closest('section')!.getBoundingClientRect()
+        const range = document.createRange()
+        const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+        const center = button.getBoundingClientRect().top + button.clientHeight / 2
+
+        while (text.nextNode()) {
+          const node = text.currentNode
+          if (!node.textContent?.trim()) continue
+
+          range.selectNodeContents(node)
+          for (const rect of Array.from(range.getClientRects())) {
+            if (rect.top > center || rect.bottom < center) return false
+            if (rect.left < bounds.left || rect.right > bounds.right + 1) return false
+          }
+        }
+        return true
+      })
+      expect(fits).toBe(true)
+
       await page.screenshot({ fullPage: true, path: info.outputPath(`${scene}-${width}.png`) })
       const dimensions = await page.evaluate(() => [
         document.body.scrollWidth,
@@ -122,7 +150,9 @@ for (const [scene, margin] of [
       if (width >= 1280) expect(dimensions[1]).toBeLessThanOrEqual(height)
 
       await estimate.hover()
-      await expect(page.getByRole('tooltip')).toContainText('Grid charging starts')
+      const details = page.getByRole('tooltip')
+      await expect(details).toContainText('Grid charging starts')
+      await expect(details).toContainText(outcome)
     })
   }
 }
@@ -133,15 +163,19 @@ test('long charts keep their range but use the same six-hour estimate', async ({
 }) => {
   feed.show('evening')
   await page.goto('/wattsup?range=6h')
-  const estimate = page.getByRole('button', { name: /until/ })
-  await expect(estimate).toContainText('6h average')
+  const estimate = estimateButton(page)
+  await estimate.hover()
+  const details = page.getByRole('tooltip')
+  await expect(details).toContainText('Average discharge (6h)')
   const sixHours = await estimate.innerText()
 
   for (const key of ['12h', '24h', '2d', '7d', '14d', '30d']) {
+    await page.mouse.move(0, 0)
     await page.getByLabel('History range').selectOption(key)
     await expect(page).toHaveURL((url) => url.searchParams.get('range') === key)
     await expect(page.getByLabel('History range')).toHaveValue(key)
-    await expect(estimate).toContainText('6h average')
+    await estimate.hover()
+    await expect(details).toContainText('Average discharge (6h)')
     expect(await estimate.innerText()).toBe(sixHours)
   }
 })

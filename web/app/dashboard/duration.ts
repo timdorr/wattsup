@@ -13,3 +13,11 @@ export function formatDuration(hours: number) {
   const wholeHours = Math.round(hours)
   return `${Math.floor(wholeHours / 24)}d ${wholeHours % 24}h`
 }
+
+export function formatCountdown(hours: number) {
+  if (!Number.isFinite(hours) || hours < 0) return ''
+  if (hours < 1 / 60) return '<1m'
+
+  const minutes = Math.round(hours * 60)
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
+}

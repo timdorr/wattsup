@@ -17,7 +17,7 @@ test('a silent stream expires locally and wake replaces history and live reading
 
   await page.clock.fastForward(61_000)
   await expect(page.getByText('Reconnecting')).toBeVisible()
-  await expect(page.getByText(/until (full|20%)/)).toHaveCount(0)
+  await expect(page.getByText(/to (full|20%)/)).toHaveCount(0)
   await expect(page.getByText('N/A')).toHaveCount(3)
   await expect(page.getByText('Last import 3.3 kW')).toBeVisible()
 

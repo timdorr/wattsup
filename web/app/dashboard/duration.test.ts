@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { formatDuration } from './duration'
+import { formatCountdown, formatDuration } from './duration'
 
 test.each([
   [3.3792, '3h 23m'],
@@ -21,4 +21,16 @@ test.each([
   [-1, ''],
 ] as const)('formats %s hours as %s', (hours, expected) => {
   expect(formatDuration(hours)).toBe(expected)
+})
+
+test.each([
+  [5 + 50 / 60, '5:50'],
+  [2 + 55 / 60, '2:55'],
+  [59 / 3600, '<1m'],
+  [5 / 60, '0:05'],
+  [59.5 / 60, '1:00'],
+  [24 - 29 / 3600, '24:00'],
+  [30.72, '30:43'],
+] as const)('shows %s hours as %s on the compact line', (hours, expected) => {
+  expect(formatCountdown(hours)).toBe(expected)
 })
