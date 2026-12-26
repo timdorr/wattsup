@@ -78,6 +78,11 @@
 
     /* Dates and repeated DST hours use a second row of labels. */
     @media (min-width: 960px) and (orientation: landscape) {
+      /* Make room for the grid-charging comparison without extending the TV layout. */
+      [data-margin='true'] {
+        --total-gap: calc(1.25rem + 0.13 * var(--spare));
+      }
+
       [data-two-rows='true'] {
         --plot-height: calc(8.9375rem + 0.4 * var(--spare));
         --level-height: calc(5.1875rem + 0.35 * var(--spare));

@@ -1,5 +1,5 @@
 import type { BatteryPrediction, Bucket, Today, PowerPoint } from '../../model'
-import type { RangeKey } from '../../ranges'
+import { predictionRange, type RangeKey } from '../../ranges'
 import { chargeColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
@@ -17,6 +17,7 @@ interface SummaryProps {
 }
 
 interface LevelProps {
+  clock: Intl.DateTimeFormat
   range: RangeKey
   prediction: BatteryPrediction | null
   stale: boolean
@@ -28,6 +29,7 @@ interface LevelProps {
 }
 
 export function BatteryLevel({
+  clock,
   history,
   soc,
   stale,
@@ -79,7 +81,9 @@ export function BatteryLevel({
         )}
       </div>
 
-      {prediction && <Prediction prediction={prediction} range={range} />}
+      {prediction && (
+        <Prediction prediction={prediction} range={predictionRange(range)} clock={clock} />
+      )}
 
       <div className={dense ? 'ml-76 narrow:ml-80' : ''}>
         <div className={`relative ${chartSize}`}>

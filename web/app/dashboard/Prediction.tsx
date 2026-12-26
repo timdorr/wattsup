@@ -14,7 +14,30 @@ const messages = {
 
 type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
 
-function Estimate({ prediction, range }: { prediction: Moving; range: RangeKey }) {
+interface Props {
+  prediction: BatteryPrediction
+  range: RangeKey
+  clock: Intl.DateTimeFormat
+}
+
+function WindowMargin({ margin, time }: { margin: number; time: string }) {
+  const enough = margin >= 0
+  const duration = formatDuration(Math.abs(margin))
+  const direction = enough ? 'past' : 'short of'
+  const label = margin === 0 ? 'Reaches ' + time : `${duration} ${direction} ${time}`
+
+  return (
+    <span
+      className={`flex h-32 items-center gap-8 text-caption font-semibold narrow:h-42
+        ${enough ? 'text-reading-green' : 'text-outage'}`}
+    >
+      <Icon name={enough ? 'check' : 'warning'} className="size-26 narrow:size-32" />
+      {label}
+    </span>
+  )
+}
+
+function Estimate({ prediction, range, clock }: Props & { prediction: Moving }) {
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -41,6 +64,9 @@ function Estimate({ prediction, range }: { prediction: Moving; range: RangeKey }
 
   const charging = prediction.state === 'charging'
   const target = charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
+  const cutoff = prediction.gridCharge
+  const time = cutoff && clock.format(cutoff.startsAt).replace(':00', '')
+  const rowHeight = cutoff ? 'narrow:h-46' : 'narrow:h-88'
   const duration = formatDuration(prediction.hoursRemaining)
   const power = Math.abs(prediction.averagePowerKw).toFixed(1)
   const energy = prediction.remainingKwh.toFixed(1)
@@ -64,18 +90,22 @@ function Estimate({ prediction, range }: { prediction: Moving; range: RangeKey }
         }}
         onBlur={() => setOpen(false)}
         onClick={() => setOpen(true)}
-        className="flex h-42 items-center gap-12 cursor-help rounded-sm
-          focus-visible:outline-2 focus-visible:outline-home narrow:h-88"
+        className="flex flex-col items-start cursor-help rounded-sm
+          focus-visible:outline-2 focus-visible:outline-home"
       >
-        <span
-          className={`flex items-center gap-8 font-semibold
-            ${charging ? 'text-battery' : 'text-warning'}`}
-        >
-          <Icon name={charging ? 'up' : 'down'} className="size-26 narrow:size-32" />
-          {duration} until {target}
+        <span className={`flex h-42 items-center gap-12 ${rowHeight}`}>
+          <span
+            className={`flex items-center gap-8 font-semibold
+              ${charging ? 'text-battery' : 'text-warning'}`}
+          >
+            <Icon name={charging ? 'up' : 'down'} className="size-26 narrow:size-32" />
+            {duration} until {target}
+          </span>
+
+          <span className="text-scale text-muted narrow:text-caption">· {range} average</span>
         </span>
 
-        <span className="text-scale text-muted narrow:text-caption">· {range} average</span>
+        {cutoff && time && <WindowMargin margin={cutoff.marginHours} time={time} />}
       </button>
 
       {open && (
@@ -100,26 +130,27 @@ function Estimate({ prediction, range }: { prediction: Moving; range: RangeKey }
             <dt>Estimated time remaining</dt>
             <dd className="font-bold text-ink">{duration}</dd>
           </div>
+
+          {time && (
+            <div className="flex justify-between">
+              <dt>Grid charging starts</dt>
+              <dd className="font-bold text-ink">{time}</dd>
+            </div>
+          )}
         </dl>
       )}
     </div>
   )
 }
 
-export function Prediction({
-  prediction,
-  range,
-}: {
-  prediction: BatteryPrediction
-  range: RangeKey
-}) {
+export function Prediction({ prediction, range, clock }: Props) {
   return (
-    <div className="mt-6 h-42 text-tick narrow:mt-0 narrow:h-88 narrow:text-meta">
+    <div className="mt-6 min-h-42 text-tick narrow:mt-0 narrow:min-h-88 narrow:text-meta">
       {'hoursRemaining' in prediction ? (
-        <Estimate prediction={prediction} range={range} />
+        <Estimate prediction={prediction} range={range} clock={clock} />
       ) : (
         prediction.state !== 'unavailable' && (
-          <div className="flex h-full items-center gap-12 text-muted">
+          <div className="flex h-42 items-center gap-12 text-muted narrow:h-88">
             <span>{messages[prediction.state]}</span>
             <span className="text-scale narrow:text-caption">· {range} average</span>
           </div>

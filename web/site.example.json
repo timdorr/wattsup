@@ -23,7 +23,8 @@
     "capacityKwh": 153.6,
     "minimumSoc": 20,
     "maximumSoc": 100,
-    "deadbandW": 100
+    "deadbandW": 100,
+    "gridCharging": { "startHour": 23, "endHour": 7 }
   },
   "soc": { "register": 184, "banks": [{ "devices": [1, 2, 3, 4] }] }
 }

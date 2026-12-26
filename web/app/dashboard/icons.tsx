@@ -14,6 +14,7 @@ const shapes = {
   ),
   Grid: <path d="M5 22 12 1.6 19 22M4 9V7h16v2M2 15v-2h20v2M7 20l9-7M17 20l-9-7" />,
 
+  check: <path d="m4 12 5 5L20 6" />,
   warning: <path d="M1 21 12 2 23 21ZM12 10v4M12 17h.01" />,
   clock: (
     <>

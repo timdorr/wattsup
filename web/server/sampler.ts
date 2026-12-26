@@ -1,11 +1,12 @@
 import type { Reading, Snapshot } from '../model.ts'
-import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { defaultThresholds } from '../thresholds.ts'
 
 import type { createMonitor } from './incidents.ts'
 import type { createSource } from './postgres.ts'
 import type { Site } from './site.ts'
 
+import { chargingWindow, compareWithWindow } from './chargingWindow.ts'
 import { createEvents } from './events.ts'
 import { predictBattery } from './prediction.ts'
 
@@ -16,6 +17,7 @@ export function startSampler(
   staleMs: number,
 ) {
   const { timeZone, thresholds = defaultThresholds, chartGapMs = 15000 } = site
+  const nextCharge = chargingWindow(timeZone, site.battery.gridCharging)
   const stream = createEvents()
   let reading: Reading | null = null
   let complete: Reading | null = null
@@ -50,15 +52,15 @@ export function startSampler(
     const soc = freshSoc ? (reading?.soc ?? null) : null
     const current = hold && complete ? { ...complete, soc, socAt } : reading
 
-    const { batteryEnergy, ...history } = summary
+    const { batteryEnergy, predictionLoading, ...history } = summary
     const prediction =
       site.battery.capacityKwh === undefined
         ? null
         : predictBattery(
             site.battery,
-            history.historyLoading ? null : soc,
+            predictionLoading ? null : soc,
             batteryEnergy,
-            rangeSpec(range).windowMs,
+            rangeSpec(predictionRange(range)).windowMs,
           )
 
     return {
@@ -69,7 +71,7 @@ export function startSampler(
       range,
       thresholds,
       reading: current,
-      prediction,
+      prediction: prediction && compareWithWindow(prediction, current, nextCharge(now)),
       grid: monitor.status(now),
       ...history,
     }

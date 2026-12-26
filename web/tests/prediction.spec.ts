@@ -22,6 +22,7 @@ test('changing the average changes the estimate without changing instantaneous p
   await expect(estimate).toContainText('14h 51m until 20%')
   await expect(estimate).toContainText('3h average')
   await expect(page.getByText('Charging', { exact: true })).toBeVisible()
+  await expect(estimate).not.toContainText('11 PM')
 
   await page.getByRole('slider', { name: 'Battery level history' }).press('ArrowLeft')
   await expect(estimate).toContainText('14h 51m until 20%')
@@ -95,3 +96,52 @@ for (const width of [1280, 1920]) {
     await expect(trigger).toContainText('14h 51m until 20%')
   })
 }
+
+for (const [scene, margin] of [
+  ['evening', '3h 41m past 11 PM'],
+  ['shortfall', '1h 33m short of 11 PM'],
+]) {
+  for (const [width, height] of [
+    [1280, 720],
+    [1920, 1080],
+    [390, 844],
+  ]) {
+    test(`${scene} compared to grid charging at ${width}`, async ({ page, feed }, info) => {
+      feed.show(scene)
+      await page.setViewportSize({ width, height })
+      await page.goto('/wattsup')
+      await page.evaluate(() => document.fonts.ready)
+      const estimate = page.getByRole('button', { name: /until/ })
+      await expect(estimate).toContainText(margin)
+      await page.screenshot({ fullPage: true, path: info.outputPath(`${scene}-${width}.png`) })
+      const dimensions = await page.evaluate(() => [
+        document.body.scrollWidth,
+        document.body.scrollHeight,
+      ])
+      expect(dimensions[0]).toBeLessThanOrEqual(width)
+      if (width >= 1280) expect(dimensions[1]).toBeLessThanOrEqual(height)
+
+      await estimate.hover()
+      await expect(page.getByRole('tooltip')).toContainText('Grid charging starts')
+    })
+  }
+}
+
+test('long charts keep their range but use the same six-hour estimate', async ({
+  page,
+  feed,
+}) => {
+  feed.show('evening')
+  await page.goto('/wattsup?range=6h')
+  const estimate = page.getByRole('button', { name: /until/ })
+  await expect(estimate).toContainText('6h average')
+  const sixHours = await estimate.innerText()
+
+  for (const key of ['12h', '24h', '2d', '7d', '14d', '30d']) {
+    await page.getByLabel('History range').selectOption(key)
+    await expect(page).toHaveURL((url) => url.searchParams.get('range') === key)
+    await expect(page.getByLabel('History range')).toHaveValue(key)
+    await expect(estimate).toContainText('6h average')
+    expect(await estimate.innerText()).toBe(sixHours)
+  }
+})

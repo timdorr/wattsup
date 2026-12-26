@@ -15,7 +15,7 @@ const initial = fixture()
 const reading = initial.reading!
 const poll = vi.fn<() => Promise<Reading[]>>()
 
-function setup(loading = false) {
+function setup(loading = false, chartLoading = loading) {
   vi.useFakeTimers({ now: reading.at })
   const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
   const settings = { site: 'Test', timeZone: 'UTC', staleMs: 8000, stateDirectory }
@@ -23,10 +23,14 @@ function setup(loading = false) {
   const source = {
     poll,
     observation: () => null,
-    summary: () => ({
+    summary: (_now: number, range: string = '1h') => ({
       dailyPower: [],
-      batteryEnergy: { wattHours: 6000, coveredMs: 3600000 },
-      historyLoading: loading,
+      batteryEnergy:
+        range === '1h'
+          ? { wattHours: 6000, coveredMs: 3600000 }
+          : { wattHours: 36_000, coveredMs: 21_600_000 },
+      historyLoading: chartLoading,
+      predictionLoading: loading,
       history: initial.history.slice(-2),
       today: initial.today,
     }),
@@ -194,6 +198,31 @@ test('even sufficient coverage cannot show a projection during a history repair'
   try {
     await vi.advanceTimersByTimeAsync(1000)
     expect(sampler.snapshot().prediction?.state).toBe('unavailable')
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('a long chart can load while the six-hour estimate tracks the live direction', async () => {
+  poll.mockImplementation(async () => [{ ...reading, at: Date.now(), battery: 3000 }])
+  const { sampler, stateDirectory } = setup(false, true)
+  try {
+    await vi.advanceTimersByTimeAsync(1000)
+    const long = sampler.snapshot('30d')
+    expect(long.historyLoading).toBe(true)
+    expect(long.prediction).toMatchObject({
+      state: 'discharging',
+      averagePowerKw: 6,
+      gridCharge: { marginHours: expect.any(Number) },
+    })
+    expect(long.prediction).toEqual(sampler.snapshot('6h').prediction)
+
+    poll.mockImplementation(async () => [{ ...reading, at: Date.now(), battery: -3000 }])
+    await vi.advanceTimersByTimeAsync(1000)
+    const charging = sampler.snapshot('30d').prediction
+    expect(charging?.state).toBe('discharging')
+    expect(charging).not.toHaveProperty('gridCharge')
   } finally {
     await sampler.close()
     rmSync(stateDirectory, { recursive: true })

@@ -14,7 +14,9 @@ export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Sna
 
   // The old stream's projection belongs to another window. Wait for the
   // first event in this range if the loader also missed a change in charge.
-  const changed = initial.reading?.soc !== live.reading?.soc
+  const changed =
+    initial.reading?.soc !== live.reading?.soc ||
+    Math.sign(initial.reading?.battery ?? 0) !== Math.sign(live.reading?.battery ?? 0)
   const prediction: Snapshot['prediction'] =
     changed && initial.prediction ? { state: 'unavailable' } : initial.prediction
 

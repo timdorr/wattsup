@@ -34,6 +34,12 @@ const input = v.strictObject({
 const positiveKwh = v.pipe(v.number(), v.finite(), v.gtValue(0))
 const socLimit = v.pipe(v.number(), v.minValue(0), v.maxValue(100))
 
+const localHour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23))
+const gridCharging = v.pipe(
+  v.strictObject({ startHour: localHour, endHour: localHour }),
+  v.check(({ startHour, endHour }) => startHour !== endHour, 'Charging hours must differ'),
+)
+
 const bank = v.strictObject({
   devices,
   usableKwh: v.optional(positiveKwh),
@@ -45,6 +51,7 @@ const battery = v.pipe(
   v.strictObject({
     ...meter.entries,
     capacityKwh: v.optional(positiveKwh),
+    gridCharging: v.optional(gridCharging),
     minimumSoc: v.optional(socLimit, 20),
     maximumSoc: v.optional(socLimit, 100),
     deadbandW: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0)), 100),

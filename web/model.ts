@@ -54,6 +54,7 @@ export type BatteryPrediction =
       remainingKwh: number
       hoursRemaining: number
       targetSoc: number
+      gridCharge?: { startsAt: number; marginHours: number }
     }
 
 export interface Grid {

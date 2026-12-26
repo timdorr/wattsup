@@ -1,6 +1,7 @@
-import type { Bucket, Snapshot, Values } from '../model.ts'
-import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import type { Bucket, Reading, Snapshot, Values } from '../model.ts'
+import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { addBatterySample, emptyBatteryBlock } from '../server/batteryEnergy.ts'
+import { chargingWindow, compareWithWindow } from '../server/chargingWindow.ts'
 import { predictBattery } from '../server/prediction.ts'
 import { defaultThresholds } from '../thresholds.ts'
 
@@ -11,6 +12,16 @@ const outageStart = 216
 // The four views share one synthetic morning. Each time is in minutes after 9 AM.
 // Daily energy is a fixture too, including the hours before the charts begin.
 const scenes = {
+  evening: {
+    time: 600,
+    reading: { solar: 0, home: 10_400, battery: 10_000, grid: 400, soc: 70 },
+    energy: { solar: 140.2, home: 181.6, imported: 14.8, exported: 1.4 },
+  },
+  shortfall: {
+    time: 600,
+    reading: { solar: 0, home: 10_400, battery: 10_000, grid: 400, soc: 36 },
+    energy: { solar: 128.8, home: 208.1, imported: 19.1, exported: 0.8 },
+  },
   charge: {
     time: 210,
     reading: { solar: 36000, home: 5600, battery: -20300, grid: -10100, soc: 46 },
@@ -177,6 +188,12 @@ function scenePoint(name: string, t: number) {
   if (t === scene.time) return { ...scene.reading }
 
   const elapsed = scene.time - t
+  if ((name === 'evening' || name === 'shortfall') && elapsed <= 360) {
+    const battery = Math.round(10000 + 2000 * Math.sin((elapsed * Math.PI) / 10))
+    const solar = Math.round(12500 * Math.max(0, Math.min(1, (elapsed - 60) / 180)))
+    const soc = Math.min(100, scene.reading.soc + elapsed / 9.216)
+    return { solar, home: solar + battery + 400, battery, grid: 400, soc }
+  }
   if (name === 'mixed' && elapsed <= 180) return mixedFlow(elapsed)
   if (name === 'full' || name === 'holding' || name === 'reserve') {
     return atLimit(name, t, elapsed)
@@ -227,7 +244,7 @@ function fixturePrediction(scene: string, range: RangeKey, soc: number, end: num
     maximumSoc: 100,
     deadbandW: 100,
   }
-  const { windowMs } = rangeSpec(range)
+  const { windowMs } = rangeSpec(predictionRange(range))
   const energy = emptyBatteryBlock()
   const step = scene === 'mixed' ? 1000 : 15000
 
@@ -255,8 +272,12 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
     history.push({ at: at - i * bucketMs, ...values, min: values, max: values })
   }
 
+  const current: Reading = { at, ...reading, utility, backup: outage }
+  const nextCharge = chargingWindow('America/New_York', { startHour: 23, endHour: 7 })
+  const prediction = fixturePrediction(scene, range, reading.soc, at)
+
   return {
-    prediction: fixturePrediction(scene, range, reading.soc, at),
+    prediction: compareWithWindow(prediction, current, nextCharge(at)),
     dailyPower: daily(time, scene),
     chartGapMs: 15_000,
     range,
@@ -265,7 +286,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
     now: failure ? at + 2 * minute : at,
     timeZone: 'America/New_York',
     staleMs: 5000,
-    reading: { at, ...reading, utility, backup: outage },
+    reading: current,
     grid: {
       evidence: failure ? 'unknown' : 'verified',
       state: failure ? 'unknown' : utility,
