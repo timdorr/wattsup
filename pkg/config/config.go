@@ -13,6 +13,7 @@ const (
 	DefaultBufferBatchSize     = 5000
 	DefaultBufferFlushInterval = time.Second
 	DefaultBufferMaxRows       = 5_000_000
+	DefaultBufferMaxMemoryRows = 100_000
 )
 
 type Config struct {
@@ -27,6 +28,7 @@ type BufferConfig struct {
 	BatchSize     int    `json:"batch_size"`
 	FlushInterval string `json:"flush_interval"`
 	MaxRows       int64  `json:"max_rows"`
+	MaxMemoryRows int    `json:"max_memory_rows"`
 }
 
 func (b BufferConfig) WithDefaults() BufferConfig {
@@ -41,6 +43,9 @@ func (b BufferConfig) WithDefaults() BufferConfig {
 	}
 	if b.MaxRows <= 0 {
 		b.MaxRows = DefaultBufferMaxRows
+	}
+	if b.MaxMemoryRows <= 0 {
+		b.MaxMemoryRows = DefaultBufferMaxMemoryRows
 	}
 	return b
 }

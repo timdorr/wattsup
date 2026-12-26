@@ -13,7 +13,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 - **Multi-Device Monitoring**: Simultaneously monitor multiple Sol-Ark inverters.
 - **Real-time Data Collection**: High-frequency (1 Hz) sampling of critical power metrics.
 - **Robust Communication**: Modbus RTU over USB with automatic retry and error handling, decoupled from database connectivity.
-- **Durable Local Buffer & Async Sync**: Pure-Go embedded SQLite (WAL mode) buffers every reading locally before a background syncer streams batches to PostgreSQL via `COPY FROM`—protecting against WiFi blips and remote DB restarts with exponential backoff, fast multi-batch catch-up, a configurable row cap, and automatic incremental cleanup.
+- **Memory-First Buffer & Async Sync**: Keeps normal 1 Hz metrics entirely in memory (zero disk writes in steady state) and spills to a pure-Go embedded SQLite (WAL mode) queue only if an extended outage exceeds `max_memory_rows` or on graceful shutdown with unsynced rows—protecting against WiFi blips and remote DB restarts while avoiding flash wear.
 - **Time-Series Database**: Optimized TimescaleDB storage with hourly continuous aggregates (`metrics_hourly`), automatic aggregate refresh after >90-minute backfills, and 7-day native compression (~96% disk reduction) for indefinite retention.
 - **Production Ready**: Systemd service integration (waiting on networking and Tailscale), coordinated graceful shutdown with final buffer flush, and structured logging.
 - **Tested**: Includes unit and concurrency tests across the CLI, Modbus monitor, and SQLite buffer/syncer.
@@ -92,7 +92,8 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
         "path": "buffer.db",
         "batch_size": 5000,
         "flush_interval": "1s",
-        "max_rows": 5000000
+        "max_rows": 5000000,
+        "max_memory_rows": 100000
       },
       "devices": [{ "name": "Inverter 1", "file": "/dev/ttyACM0", "id": 1 }],
       "registers": [
@@ -113,6 +114,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     | `batch_size` | `5000` | Maximum rows sent per `COPY FROM` batch during catch-up |
     | `flush_interval` | `"1s"` | Steady-state sync interval to PostgreSQL |
     | `max_rows` | `5000000` | Cap on buffered rows (~2 days at 4 inverters × 7 registers × 1 Hz); oldest rows are evicted if exceeded |
+    | `max_memory_rows` | `100000` | Rows kept purely in RAM before spilling to SQLite (~1 hour at 4 inverters × 7 registers × 1 Hz) |
 
 5.  **Run the application**
 

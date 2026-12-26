@@ -29,7 +29,7 @@ var rootCmd = &cobra.Command{
 
 		log.Info("⚡⚡⚡ Starting WattsUp ⚡⚡⚡")
 
-		store, err := buffer.Open(cfg.Buffer.Path)
+		store, err := buffer.OpenWithMaxMemoryRows(cfg.Buffer.Path, cfg.Buffer.MaxMemoryRows)
 		if err != nil {
 			log.WithError(err).WithField("path", cfg.Buffer.Path).Error("Failed to open local buffer")
 			os.Exit(1)
