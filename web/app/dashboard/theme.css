@@ -6,27 +6,31 @@
 @import '@fontsource/ibm-plex-sans/latin-700.css';
 
 @theme {
-  --color-canvas: #0d141e;
-  --color-ink: #f2f6fa;
-  --color-label: #cbd5e1;
-  --color-muted: #a8b8cb;
-  --color-line: #2d3b4b;
-  --color-solar: #ffc357;
-  --color-home: #79baff;
-  --color-battery: #5bdfba;
-  --color-grid: #bd9aff;
-  --color-outage: #ff8b7f;
-  --color-warning: #ffca73;
+  --color-canvas: #000000;
+  --color-surface: #101419;
+  --color-ink: #ffffff;
+  --color-label: #e2e9f2;
+  --color-muted: #b6c3d4;
+  --color-line: #374250;
+  --color-guide: #27313e;
+  --color-baseline: #78889c;
 
-  --color-reading-neutral: #a8b8cb;
-  --color-reading-orange: #ffad66;
-  --color-reading-yellow: #ffdd72;
-  --color-reading-lime: #baed88;
-  --color-reading-green: #64e5a0;
-  --color-reading-cyan: #63dbff;
-  --color-reading-red: #ff8987;
-  --color-reading-mint: #a5f3dd;
-  --color-reading-lemon: #fff4ad;
+  --color-solar: #ffc122;
+  --color-home: #52b2ff;
+  --color-battery: #23edb6;
+  --color-grid: #bd8aff;
+  --color-outage: #ff7a64;
+  --color-warning: #ffc343;
+
+  --color-reading-neutral: #b6c3d4;
+  --color-reading-orange: #ff9f1d;
+  --color-reading-yellow: #ffdf32;
+  --color-reading-lime: #acfa52;
+  --color-reading-green: #36f487;
+  --color-reading-cyan: #2be4ff;
+  --color-reading-red: #ff7774;
+  --color-reading-mint: #70ffda;
+  --color-reading-lemon: #fff683;
 
   --font-sans: 'Inter', sans-serif;
   --font-heading: 'Manrope', sans-serif;

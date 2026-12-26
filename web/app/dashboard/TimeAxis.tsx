@@ -20,7 +20,7 @@ export function TimeGrid({ axis, compact }: Props) {
         ticks.slice(1, -1).map(({ at }, index) => (
           <div
             key={at}
-            className={`absolute h-full border-l border-dashed border-[#223142]
+            className={`absolute h-full border-l border-dashed border-guide
               ${index % 2 === 0 ? 'phone:hidden' : ''}`}
             style={{ left: `${100 * position(at)}%` }}
           />

@@ -30,11 +30,11 @@ export function Sparkline({ points, field, color, peak }: Props) {
       preserveAspectRatio="none"
       className={`absolute inset-x-0 top-1/2 h-[110%] narrow:h-[135%] w-full -translate-y-1/2 ${color}`}
     >
-      <path d={fill} fill="currentColor" fillOpacity="0.09" />
+      <path d={fill} fill="currentColor" fillOpacity="0.12" />
       <path
         d={line}
         stroke="currentColor"
-        strokeOpacity="0.36"
+        strokeOpacity="0.44"
         vectorEffect="non-scaling-stroke"
         strokeWidth="1.25"
         fill="none"

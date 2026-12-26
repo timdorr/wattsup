@@ -69,7 +69,7 @@ export function InspectionTooltip({
       aria-live="polite"
       aria-atomic="true"
       className="pointer-events-none fixed top-0 left-0 z-10 w-[22em]
-        max-w-[calc(100vw-16px)] rounded-xl border border-line bg-[#141e2b]
+        max-w-[calc(100vw-16px)] rounded-xl border border-line bg-surface
         p-[0.95em] font-sans text-[clamp(13px,1.1vw,22px)] leading-tight text-ink
         tabular-nums shadow-xl shadow-black/30"
     >

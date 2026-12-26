@@ -84,6 +84,8 @@ for (const [scenario, expected] of Object.entries(cases)) {
       feed.show(scenario)
       await page.goto('/')
       await page.evaluate(() => document.fonts.ready)
+      await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+
       const dashboard = page.locator('main')
       for (const label of expected) await expect(dashboard).toContainText(label)
 

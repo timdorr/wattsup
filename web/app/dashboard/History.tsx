@@ -119,7 +119,7 @@ function Plot({ traces, outages, axis, stale, signed, limit, thresholds }: PlotP
           key={label}
           style={{ top: `${50 * index}%` }}
           className={`absolute w-full border-t
-              ${signed && index === 1 ? 'border-[#617387]' : 'border-line'}`}
+              ${signed && index === 1 ? 'border-baseline' : 'border-line'}`}
         >
           <span className="absolute right-full mr-18 -translate-y-1/2 text-scale narrow:mr-12">
             {label}

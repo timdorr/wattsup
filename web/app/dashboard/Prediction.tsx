@@ -137,7 +137,7 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
           id={id}
           role="tooltip"
           className={`pointer-events-none absolute z-10 grid gap-16
-            rounded-xl border border-line bg-[#141e2b] p-22 text-scale text-label shadow-xl
+            rounded-xl border border-line bg-surface p-22 text-scale text-label shadow-xl
             narrow:top-full narrow:bottom-auto narrow:left-0 narrow:w-full narrow:text-meta
             ${sidebar ? 'left-0 top-full w-full' : 'right-0 bottom-full w-474'}`}
         >

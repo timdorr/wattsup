@@ -1,5 +1,7 @@
 # Current reading colors
 
+The dashboard uses a pure black canvas with bright, saturated colors. The
+[theme](../app/dashboard/theme.css) defines the palette for the whole dashboard.
 The large figures use color to show the magnitude and direction of the current reading.
 The headings, icons, legends and charts keep their category colors. Changes here affect
 only the display. They have no effect on meters, inverter settings, alerts or the API.

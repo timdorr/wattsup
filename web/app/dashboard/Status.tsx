@@ -30,14 +30,14 @@ function banner({ now, snapshot, power, stale, reconnecting, clock }: StatusProp
       title: 'Grid outage',
       detail: `Since ${clock.format(grid.since)}`,
       duration: elapsed(now - grid.since),
-      style: 'bg-[#391e27] text-outage',
+      style: 'bg-outage/15 text-outage',
       icon: 'warning' as const,
     }
   }
 
   if (!power.delayed.length) return null
 
-  const warning = { style: 'bg-[#36291e] text-warning', icon: 'clock' as const }
+  const warning = { style: 'bg-warning/15 text-warning', icon: 'clock' as const }
   if (power.unavailable) {
     const last = power.latest
     return {
