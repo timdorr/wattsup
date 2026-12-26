@@ -89,7 +89,20 @@ test('freezes the chart window at the last real observation during a stall', () 
   expect(stalled.history.at(-1)).toMatchObject({ at: 40_000, home: 1800 })
 })
 
+test('the five-minute chart rolls on each whole second, including empty seconds', () => {
+  const history = createHistory('UTC')
+  history.record([frame(700, 10000), frame(1400, -200), frame(3200, 0)])
+
+  const result = history.summary(3200, '5m')
+  expect(result.history).toHaveLength(300)
+  expect(result.history[0].at).toBe(-296_000)
+  expect(result.history.slice(-4).map((row) => row.grid)).toEqual([10000, -200, null, 0])
+  expect(result.today).toEqual(history.summary(3200, '1h').today)
+})
+
 test.each([
+  ['15m', 2, 450],
+  ['30m', 3, 600],
   ['1h', 5, 720],
   ['3h', 20, 540],
   ['6h', 30, 720],
@@ -216,6 +229,18 @@ test('inspection snaps to the nearest observed frame and never fills missing val
   expect(history.observation(100, '1h')).toBeNull()
   expect(history.observation(100, '3h')?.at).toBe(100)
 })
+
+test.each(['5m', '15m', '30m'] as const)(
+  '%s observation lookup respects the rolling start',
+  (range) => {
+    const history = createHistory('UTC')
+    const windowMs = Number.parseInt(range) * 60_000
+    history.record([frame(1000), frame(windowMs + 1000)])
+
+    expect(history.observation(999, range)).toBeNull()
+    expect(history.observation(1000, range)?.at).toBe(1000)
+  },
+)
 
 const hour = 3_600_000
 

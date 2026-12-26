@@ -154,7 +154,7 @@ export function History(props: HistoryProps) {
       className={`col-start-1 row-start-1 flex min-h-0 flex-col narrow:mt-24
         ${props.sidebar ? 'row-span-2' : ''}`}
     >
-      <div className="flex h-42 items-center gap-44 pl-6 narrow:h-auto narrow:gap-32 narrow:pl-0">
+      <div className="flex h-42 items-center gap-44 pl-6 narrow:h-auto narrow:gap-32 narrow:pl-0 max-[350px]:gap-16">
         <Legend name="Solar" color="text-solar" />
         <Legend name="Home" color="text-home" />
 

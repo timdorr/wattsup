@@ -64,6 +64,39 @@ test('inspect one measured timestamp across charts and keep live data moving', a
   await expect(tooltip).toBeHidden()
 })
 
+for (const minutes of [5, 15, 30]) {
+  const range = `${minutes}m`
+
+  test(`the ${range} charts share a window and inspect measured readings`, async ({ page }) => {
+    await page.goto(`/wattsup?range=${range}`)
+    const plots = page.getByRole('slider')
+    await expect(plots).toHaveCount(3)
+
+    const spans = await plots.evaluateAll((charts) =>
+      charts.map(
+        (chart) =>
+          Number(chart.getAttribute('aria-valuemax')) -
+          Number(chart.getAttribute('aria-valuemin')),
+      ),
+    )
+    expect(spans).toEqual(Array(3).fill(minutes * 60_000))
+
+    const lookup = page.waitForResponse((response) =>
+      response.url().includes('/wattsup/observation?'),
+    )
+    await solarPlot(page).hover()
+    const response = await lookup
+    expect(new URL(response.url()).searchParams.get('range')).toBe(range)
+    expect(response.ok()).toBe(true)
+
+    const reading = await response.json()
+    const tooltip = await visibleTooltip(page)
+    await expect(tooltip).not.toContainText('bucket')
+    await expect(tooltip).toContainText((reading.solar / 1000).toFixed(2) + ' kW')
+    await expect(page.locator('[data-crosshair]')).toHaveCount(3)
+  })
+}
+
 test('keyboard inspection on a multi-day chart uses labeled local buckets', async ({
   page,
 }) => {

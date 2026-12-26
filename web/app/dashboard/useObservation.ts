@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import type { RangeKey } from '../../ranges'
+import { isObservationRange, type RangeKey } from '../../ranges'
 
 import type { Observation } from './selection'
 
@@ -15,8 +15,7 @@ export function useObservation(range: RangeKey, target?: number) {
   const cached = target === undefined ? undefined : cache.get(target)
 
   useEffect(() => {
-    if (target === undefined) return
-    if (range !== '1h' && range !== '3h') return
+    if (target === undefined || !isObservationRange(range)) return
 
     if (cached) {
       if (cached.expires === Infinity) return

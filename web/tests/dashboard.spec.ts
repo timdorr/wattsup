@@ -121,6 +121,10 @@ for (const [scenario, expected] of Object.entries(cases)) {
 }
 
 const layouts = [
+  { width: 1280, height: 720, range: '5m', scenario: 'dip' },
+  { width: 1920, height: 1080, range: '15m', scenario: 'mixed' },
+  { width: 360, height: 800, range: '5m', scenario: 'normal' },
+  { width: 390, height: 844, range: '30m', scenario: 'mixed' },
   { width: 1440, height: 900, range: '7d', scenario: 'normal' },
   { width: 1024, height: 768, range: '12h', scenario: 'dip' },
   { width: 430, height: 932, range: '24h', scenario: 'outage' },

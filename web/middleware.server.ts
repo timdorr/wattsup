@@ -1,6 +1,6 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
-import { parseRange } from './ranges.ts'
+import { isObservationRange, parseRange } from './ranges.ts'
 import { runtime } from './runtime.server.ts'
 import { statusResponse } from './server/status.ts'
 
@@ -29,7 +29,7 @@ export const middleware: RequestMiddleware[] = [
 
     const at = Number(url.searchParams.get('at'))
     const headers = { 'Cache-Control': 'no-store' }
-    if (!Number.isSafeInteger(at) || at <= 0 || (range !== '1h' && range !== '3h')) {
+    if (!Number.isSafeInteger(at) || at <= 0 || !isObservationRange(range)) {
       return new Response(null, { status: 400, headers })
     }
 

@@ -1,5 +1,11 @@
 import type { BatteryEnergy, Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
-import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import {
+  defaultRange,
+  predictionRange,
+  rangeSpec,
+  type ObservationRange,
+  type RangeKey,
+} from '../ranges.ts'
 import { midnight } from '../time.ts'
 
 import {
@@ -267,9 +273,9 @@ export function createHistory(timeZone: string) {
     return { today, dailyPower }
   }
 
-  // Only the two short windows inspect individual normalized observations.
+  // Charts up to three hours can inspect individual normalized observations.
   // Search a handful of in-memory seconds, regardless of pointer frequency.
-  function observation(at: number, key: '1h' | '3h') {
+  function observation(at: number, key: ObservationRange) {
     if (at < latest - rangeSpec(key).windowMs || at > latest) return null
 
     const tolerance = 2500

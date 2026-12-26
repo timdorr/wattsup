@@ -38,6 +38,9 @@ export function TimeGrid({ axis, compact }: Props) {
 }
 
 export function TimeAxis({ axis, compact }: Props) {
+  // The sidebar has space for three labels when the time includes seconds.
+  const step = axis.showSeconds ? 3 : 2
+
   return (
     <div
       data-time-axis=""
@@ -49,12 +52,15 @@ export function TimeAxis({ axis, compact }: Props) {
         let alignment = 'items-center'
         if (compact && position < 0.1) alignment = 'items-start narrow:items-center'
         if (compact && position > 0.9) alignment = 'items-end narrow:items-center'
+        if (!compact && axis.showSeconds && position === 1) {
+          alignment = 'items-center -translate-x-14 narrow:translate-x-0'
+        }
 
         return (
           <div
             key={at}
             className={`relative w-0 flex-col gap-4 [grid-area:1/1] phone:even:hidden ${alignment}
-              ${compact && index % 2 ? 'hidden narrow:flex' : 'flex'}`}
+              ${compact && index % step ? 'hidden narrow:flex' : 'flex'}`}
             style={{ left: `${100 * position}%` }}
           >
             <span>{label}</span>

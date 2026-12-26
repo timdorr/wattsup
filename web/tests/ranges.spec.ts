@@ -1,8 +1,54 @@
 import { expect } from '@playwright/test'
 
+import { rangeOptions } from '../ranges.ts'
+
 import { test } from './browser.ts'
 
-import { rangeOptions } from '../ranges.ts'
+for (const minutes of [5, 15, 30]) {
+  const range = `${minutes}m`
+
+  test(`the ${range} bookmark fits a phone and drives the battery average`, async ({
+    newPage,
+  }) => {
+    const page = await newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    })
+    const selector = page.getByRole('combobox', { name: 'History range' })
+
+    await page.goto(`/wattsup?range=${range}&tag=phone`)
+    await expect(selector).toHaveValue(range)
+    await expect(page.getByText(`${range} avg`, { exact: true })).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+
+    // A native select can clip the chosen text even when the page fits.
+    const metrics = await selector.evaluate((select: HTMLSelectElement) => {
+      const label = select.selectedOptions[0].text
+      const style = getComputedStyle(select)
+      const context = document.createElement('canvas').getContext('2d')!
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+
+      return {
+        label,
+        text: context.measureText(label).width,
+        available: select.clientWidth - padding,
+        pageWidth: document.body.scrollWidth,
+      }
+    })
+    expect(metrics.label).toBe(`Last ${minutes} minutes`)
+    expect(metrics.text).toBeLessThanOrEqual(metrics.available + 1)
+    expect(metrics.pageWidth).toBeLessThanOrEqual(390)
+
+    await page.reload()
+    await expect(selector).toHaveValue(range)
+    await selector.selectOption('1h')
+    await expect(page).toHaveURL('/wattsup?tag=phone')
+    await expect(page.getByText('1h avg', { exact: true })).toBeVisible()
+    await page.close()
+  })
+}
 
 test('range bookmarks work under the mount and preserve other parameters', async ({
   page,

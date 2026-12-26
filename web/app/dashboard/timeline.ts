@@ -4,13 +4,14 @@ import { midnight } from '../../time'
 const hour = 3_600_000
 const day = 24 * hour
 
-function timeTicks(start: number, windowMs: number, timeZone: string) {
+function timeTicks(start: number, windowMs: number, timeZone: string, showSeconds: boolean) {
   const showDate = windowMs >= 12 * hour
   const date = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' })
   const clock = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour: 'numeric',
     minute: '2-digit',
+    second: showSeconds ? '2-digit' : undefined,
     hour12: !showDate,
   })
 
@@ -56,14 +57,16 @@ export function timeline(range: RangeKey, end: number, timeZone: string) {
     boundaries.unshift(at)
   }
 
+  // Six equal steps span 50 or 150 seconds on the shortest charts.
+  const showSeconds = windowMs < hour / 2
   const multiDay = windowMs >= 7 * day
   const ticks = multiDay
     ? dateTicks(boundaries, windowMs, timeZone)
-    : timeTicks(start, windowMs, timeZone)
+    : timeTicks(start, windowMs, timeZone, showSeconds)
   const position = (at: number) => Math.max(0, Math.min(1, (at - start) / windowMs))
 
   const twoRows = ticks.some((tick) => tick.detail)
-  return { ticks, boundaries, position, bucketMs, end, multiDay, twoRows }
+  return { ticks, boundaries, position, bucketMs, end, multiDay, twoRows, showSeconds }
 }
 
 export type Timeline = ReturnType<typeof timeline>

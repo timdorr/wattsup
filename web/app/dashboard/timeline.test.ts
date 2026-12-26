@@ -21,9 +21,26 @@ test.each(rangeOptions)('%s has a bounded timeline aligned to the selected windo
     expect(last.label).toMatch(/^Jan /)
     expect(axis.boundaries).toContain(last.at)
   } else {
-    expect(last.label).toBe('12:30')
+    expect(last.label).toBe(range === '5m' || range === '15m' ? '12:30:00' : '12:30')
     if (windowMs >= 12 * 3_600_000) expect(last.detail).toBe('Jan 15')
   }
+})
+
+test.each([
+  ['5m', '11:57:34', '11:58:24', '12:02:34'],
+  ['15m', '11:47:34', '11:50:04', '12:02:34'],
+  ['30m', '11:32', '11:37', '12:02'],
+] as const)('%s ticks stay distinct across local midnight', (range, first, second, last) => {
+  const end = Date.parse('2026-01-15T05:02:34Z')
+  const axis = timeline(range, end, zone)
+  const labels = axis.ticks.map((tick) => tick.label)
+
+  expect(new Set(labels).size).toBe(labels.length)
+  expect(labels[0]).toBe(first)
+  expect(labels[1]).toBe(second)
+  expect(labels.at(-1)).toBe(last)
+  expect(axis.boundaries).toEqual([Date.parse('2026-01-15T05:00:00Z')])
+  expect(axis.twoRows).toBe(false)
 })
 
 test('local day boundaries follow both DST transitions', () => {
