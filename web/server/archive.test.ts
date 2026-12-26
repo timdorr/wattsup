@@ -24,8 +24,6 @@ test('a rolling archive is private to the database and calibrated meter profile'
       soc: null,
       grid: null,
       battery: -330.25,
-      utility: null,
-      backup: false,
     }
     const buckets = compactHour([row, { ...row, at: at + 7000, battery: 200 }], at)
     expect(buckets[0].battery).toBe(200)

@@ -20,7 +20,7 @@ function setup(loading = false, chartLoading = loading) {
   const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
   const settings = { site: 'Test', timeZone: 'UTC', staleMs: 8000, stateDirectory }
   const site = readSite('site.example.json')
-  const monitor = createMonitor({ ...settings, exchange: site.exchange })
+  const monitor = createMonitor(settings)
   const source = {
     poll,
     observation: () => null,
@@ -86,17 +86,81 @@ test('zero viewers, a blocked query, failures, old results and sustained recover
 })
 
 test('small startup exports appear online immediately for API and dashboard', async () => {
-  poll.mockResolvedValue([{ ...reading, utility: null, grid: -10 }])
+  poll.mockResolvedValue([{ ...reading, grid: -10 }])
   const { sampler, stateDirectory } = setup()
 
   try {
     await vi.advanceTimersByTimeAsync(0)
-    expect(sampler.snapshot().grid).toMatchObject({ state: 'up', evidence: 'inferred' })
+    expect(sampler.snapshot().grid.state).toBe('up')
     expect(status(sampler.snapshot())).toMatchObject({
       grid_state: 'up',
       grid_direction: 'exporting',
       grid_w: 10,
     })
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('only sustained measured zeroes change the dashboard and API together', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  let grid = 10
+  poll.mockImplementation(async () => [
+    { ...reading, at: Date.now(), gridAt: Date.now(), grid },
+  ])
+  const { sampler, stateDirectory } = setup()
+
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    grid = 0
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(status(sampler.snapshot())).toMatchObject({ grid_state: 'up', grid_w: 0 })
+    expect(info).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1000)
+    const down = sampler.snapshot()
+    expect(down.grid.state).toBe('down')
+    expect(status(down)).toMatchObject({
+      grid_state: 'down',
+      grid_w: null,
+      grid_outage_since: new Date(reading.at + 1000).toISOString(),
+    })
+    expect(info).toHaveBeenCalledOnce()
+
+    grid = -10
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(status(sampler.snapshot())).toMatchObject({
+      grid_state: 'up',
+      grid_w: 10,
+      grid_direction: 'exporting',
+      grid_outage_since: null,
+    })
+    expect(info).toHaveBeenCalledTimes(2)
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('a held zero display during partial sweeps cannot confirm an outage', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  poll.mockImplementation(async () => {
+    const at = Date.now()
+    if (at < reading.at + 7000) return [{ ...reading, at, gridAt: at, grid: 0 }]
+    return [
+      { ...reading, at, solar: null, home: null, battery: null, grid: null, gridAt: null },
+    ]
+  })
+  const { sampler, stateDirectory } = setup()
+
+  try {
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(sampler.snapshot().reading?.grid).toBe(0)
+    expect(sampler.snapshot().grid.since).toBeNull()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(sampler.snapshot().grid.state).toBe('unknown')
+    expect(info).not.toHaveBeenCalled()
   } finally {
     await sampler.close()
     rmSync(stateDirectory, { recursive: true })

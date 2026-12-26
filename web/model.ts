@@ -23,8 +23,6 @@ export interface Reading extends Values {
   batteryAt?: number | null
   gridAt?: number | null
   socAt?: number | null
-  utility: 'up' | 'down' | 'isolated' | 'conflict' | null
-  backup: boolean
 }
 
 export interface Bucket extends Values {
@@ -68,11 +66,9 @@ export type BatteryPrediction =
     }
 
 export interface Grid {
-  evidence: 'verified' | 'inferred' | 'unknown'
   state: 'up' | 'down' | 'unknown'
   since: number | null
   lastDown: number | null
-  backup: boolean
   unavailableSince: number | null
   lastGood: number | null
   outages: { start: number; end: number | null }[]

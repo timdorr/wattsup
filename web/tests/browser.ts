@@ -49,6 +49,7 @@ function createFeed() {
       data.reading.at += offset
       data.reading.solar = (data.reading.solar ?? 0) + offset / 10
       Object.assign(data.reading, changes)
+      data.reading.gridAt = data.reading.grid === null ? null : data.reading.at
 
       power = recentPower([data.reading], power)
       data.recentPower = power

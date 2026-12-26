@@ -53,7 +53,7 @@ const cases = {
     '7.6',
     '4.2',
     'Down',
-    'On backup',
+    '0 W detected',
     '79%',
   ],
   failure: [

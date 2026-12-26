@@ -216,8 +216,6 @@ export function telemetry(
     const rows = await pollLive(start, now)
     const batch = readings(site, rows, start)
 
-    // A flush can contain multiple sweeps. Save the latest valid total
-    // per channel before selecting the single live frame for the monitor.
     power = recentPower(batch, power)
     history.record(batch)
 
@@ -247,11 +245,17 @@ export function telemetry(
       }
     }
 
-    const fresh = latest && (newest === undefined || latest.at > newest)
-    if (fresh) newest = latest.at
     if (!busy && (repair || startup.until > startup.from)) void fill(now)
+    if (!latest || (newest !== undefined && latest.at <= newest)) return []
 
-    return fresh ? [latest] : []
+    // A flush can contain a brief return to nonzero watts between two
+    // zeroes. Pass every new frame in order, but never replay the initial
+    // lookback or a historical catch-up. The sampler also checks freshness.
+    const previous = newest
+    newest = latest.at
+    if (previous === undefined || latest.at - previous > liveWindow) return [latest]
+
+    return batch.filter((row) => row.at > previous)
   }
 
   function summary(now: number, key: RangeKey = defaultRange) {

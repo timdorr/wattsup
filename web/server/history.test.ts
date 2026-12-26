@@ -13,8 +13,6 @@ function frame(at: number, grid = 1000): Reading {
     battery: -2800,
     soc: 70,
     grid,
-    utility: null,
-    backup: false,
   }
 }
 

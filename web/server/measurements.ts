@@ -101,9 +101,9 @@ function aggregate(
     if (name === 'grid') gridAt = measured
     at = Math.max(at, measured)
 
-    // Keep fractional calibrated battery watts through integration. The
-    // widget API rounds magnitudes independently of the history.
-    if (name === 'soc' || name === 'battery') return sum
+    // Keep the exact signed grid total for outage detection. Even a
+    // fraction of a watt breaks a zero run. The API rounds for display.
+    if (name === 'soc' || name === 'battery' || name === 'grid') return sum
     return Math.round(sum)
   }
 
@@ -115,8 +115,6 @@ function aggregate(
 
   if (!hasPowerInput || !Number.isFinite(at)) return null
 
-  // These seven registers have no independent utility or backup status.
-  // Only the incident evaluator may infer connectivity from exchange.
   return {
     at,
     solar,
@@ -129,8 +127,6 @@ function aggregate(
     gridAt,
     soc,
     socAt: soc === null ? null : socAt,
-    utility: null,
-    backup: false,
   }
 }
 

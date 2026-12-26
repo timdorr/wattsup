@@ -47,8 +47,6 @@ describe('site measurements', () => {
       gridAt: 2050,
       soc: 65,
       socAt: 2300,
-      utility: null,
-      backup: false,
     })
     expect(rows).toEqual(raw)
   })
@@ -210,15 +208,16 @@ describe('site measurements', () => {
     expect(() => parseSite(profile)).toThrow(/Repeated/)
   })
 
-  test('meter inference is opt-in and display interpolation has a hard upper bound', () => {
-    const { exchange, ...legacy } = site
-    expect(parseSite(legacy).exchange).toBeUndefined()
-    expect(parseSite({ ...legacy, exchange: {} }).exchange).toEqual(exchange)
+  test('a nonzero grid flow below one watt stays nonzero for detection', () => {
+    const profile = structuredClone(site)
+    profile.grid.wattsPerUnit = 0.1
+    const rows = samples()
+    rows.find((row) => row.register_address === 169)!.value = -1
 
-    for (const bad of [{ minimumW: 0 }, { confirmMs: -1 }, { holdMs: Infinity }]) {
-      expect(() => parseSite({ ...site, exchange: bad })).toThrow()
-    }
+    expect(readings(profile, rows, 0).at(-1)?.grid).toBe(-0.1)
+  })
 
+  test('display interpolation has a hard upper bound', () => {
     expect(parseSite({ ...site, chartGapMs: 60_000 }).chartGapMs).toBe(60_000)
     for (const chartGapMs of [60_001, -1, 0, 0.5]) {
       expect(() => parseSite({ ...site, chartGapMs })).toThrow()

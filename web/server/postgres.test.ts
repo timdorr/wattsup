@@ -43,6 +43,36 @@ test('a partial latest sweep still supplies the last complete total to all dashb
   }
 })
 
+test('a flush retains intervening nonzero grid samples but ignores repeated rows', async () => {
+  const now = Date.parse('2026-01-01T01:00:00Z')
+  function grid(second: number, raw: number) {
+    return sample(now + second * 1000).map((row) => ({
+      ...row,
+      register_address: 169,
+      value: raw,
+    }))
+  }
+
+  const rows = [...grid(-2, 0), ...grid(-1, 0)]
+  const source = telemetry(
+    site,
+    async () => rows,
+    async () => [],
+  )
+
+  try {
+    // No startup replay. Later polls must see the nonzero frame in the middle.
+    expect(await source.poll(now)).toHaveLength(1)
+
+    rows.push(...grid(0, 0), ...grid(1, -1), ...grid(2, 0))
+    const batch = await source.poll(now + 2500)
+    expect(batch.map((row) => row.grid)).toEqual([0, -40, 0])
+    expect(await source.poll(now + 3000)).toEqual([])
+  } finally {
+    source.stop()
+  }
+})
+
 test('query failures, duplicates and historical backfill cannot advance live readings', async () => {
   const now = Date.parse('2026-01-01T01:00:00Z')
   const metrics = sample(now - 1000)

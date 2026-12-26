@@ -6,12 +6,9 @@ import { rangeSpec } from '../ranges.ts'
 
 import { createDelivery, type Outbox } from './delivery.ts'
 import { skewMs } from './measurements.ts'
-import type { Site } from './site.ts'
-
-const meterPauseMs = 5000
 
 export const defaultWindows = {
-  lossMs: 3_000,
+  lossMs: 10_000,
   restoreMs: 10_000,
   unavailableMs: 30_000,
   recoverMs: 10_000,
@@ -23,15 +20,20 @@ interface Options {
   staleMs: number
   stateDirectory: string
   webhook?: string
-  exchange?: Site['exchange']
   windows?: Partial<typeof defaultWindows>
+}
+
+interface Outage {
+  start: number
+  lastDown: number
+  interrupted: boolean
 }
 
 interface State {
   started: number | null
   lastGood: number | null
   unavailableSince: number | null
-  outage: { start: number; lastDown: number; interrupted: boolean } | null
+  outage: Outage | null
   completed: Grid['outages']
   outbox: Outbox
 }
@@ -57,71 +59,12 @@ function duration(ms: number) {
   return minutes === 1 ? '1 minute' : `${minutes} minutes`
 }
 
-// A positive-only fallback for a verified utility meter. Its evidence is
-// local to this process and can never open or resolve an outage.
-function exchangeEvidence({ exchange, staleMs }: Options) {
-  let lastMeter = -Infinity
-  let confirmed = -Infinity
-  let direction = 0
-  let sustainedMs = 0
-  let paused = false
+function meterTime(reading: Reading, now: number, staleMs: number) {
+  const at = reading.gridAt === undefined ? reading.at : reading.gridAt
+  if (at === null || !Number.isFinite(at) || !Number.isFinite(reading.grid)) return null
+  if (at > reading.at || at > now || now - at > staleMs) return null
 
-  function reset() {
-    confirmed = -Infinity
-    direction = 0
-  }
-
-  function observe(reading: Reading, now: number) {
-    if (!exchange) return false
-
-    if (reading.grid === null) {
-      paused = true
-      return false
-    }
-
-    const at = reading.gridAt === undefined ? reading.at : reading.gridAt
-    if (
-      !Number.isFinite(reading.grid) ||
-      at === null ||
-      !Number.isFinite(at) ||
-      at > now ||
-      now - at > staleMs
-    ) {
-      direction = 0
-      return false
-    }
-
-    const meaningful = Math.abs(reading.grid) >= exchange.minimumW
-    if (at <= lastMeter) return meaningful
-
-    const elapsed = at - lastMeter
-    if (elapsed > staleMs) reset()
-
-    // Start Online on the first fresh nonzero meter sample, even below
-    // the noise threshold. A gap or an expired hold never re-arms this.
-    if (lastMeter === -Infinity && reading.grid !== 0) confirmed = at
-
-    // Pause a pending run through brief missing sweeps. Only consecutive
-    // real meter observations contribute time or renew an inference.
-    const sign = meaningful ? Math.sign(reading.grid) : 0
-    if (!sign || sign !== direction || elapsed > meterPauseMs) {
-      sustainedMs = 0
-    } else if (!paused && elapsed <= skewMs) {
-      sustainedMs += elapsed
-      if (sustainedMs >= exchange.confirmMs) confirmed = at
-    }
-
-    direction = sign
-    lastMeter = at
-    paused = false
-    return meaningful
-  }
-
-  function online(now: number) {
-    return exchange && now - lastMeter <= staleMs && now - confirmed <= exchange.holdMs
-  }
-
-  return { observe, reset, online }
+  return at
 }
 
 export function createMonitor(options: Options) {
@@ -130,6 +73,9 @@ export function createMonitor(options: Options) {
   for (const value of Object.values(windows)) {
     if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid incident window')
   }
+
+  // A legacy three-second LOSS_MS must not turn a zero crossing into an outage.
+  windows.lossMs = Math.max(defaultWindows.lossMs, windows.lossMs)
 
   const local = new Intl.DateTimeFormat('en-US', {
     timeZone: options.timeZone,
@@ -140,7 +86,6 @@ export function createMonitor(options: Options) {
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 })
   const path = join(stateDirectory, 'incidents.json')
   const state = load(path)
-  const exchange = exchangeEvidence(options)
 
   function save() {
     // Commit the incident and corresponding pending delivery together.
@@ -150,9 +95,9 @@ export function createMonitor(options: Options) {
 
   // Partial confirmations require continuous observation. Start them over on restart.
   let recoveringFrom: number | null = null
-  let utility: 'up' | 'down' | null = null
-  let utilitySince = 0
-  let backup = false
+  let lastMeter = -Infinity
+  let online = false
+  let run: { zero: boolean; since: number } | null = null
 
   let awaitingSource = state.started !== null
   let firstPoll: number | null = null
@@ -161,7 +106,7 @@ export function createMonitor(options: Options) {
   // After downtime a queued message may already be obsolete. Wait for evidence
   // supporting it, or let the opposite transition supersede it.
   function isCurrent(kind: 'data' | 'grid') {
-    if (kind === 'grid') return utility === (state.outage ? 'down' : 'up')
+    if (kind === 'grid') return run !== null && run.zero === (state.outage !== null)
     if (awaitingSource) return false
     return state.unavailableSince === null ? hasFreshData : !hasFreshData
   }
@@ -198,64 +143,61 @@ export function createMonitor(options: Options) {
     recoveringFrom = null
   }
 
-  function observeMeter(reading: Reading, now: number) {
-    const flowing = exchange.observe(reading, now)
-    if (reading.utility || reading.backup || state.outage) exchange.reset()
-
-    return flowing
+  function interruptGrid() {
+    run = null
+    if (state.outage) state.outage.interrupted = true
   }
 
-  function checkGrid(reading: Reading, now: number) {
-    const flowing = observeMeter(reading, now)
-    const signal = reading.utility
-    const outage = state.outage
-    const conflict = (signal === 'down' && flowing) || (signal === 'up' && reading.backup)
-    const verified = !conflict && (signal === 'up' || signal === 'down') ? signal : null
-    if (utility !== verified) {
-      utility = verified
-      utilitySince = reading.at
-    }
-
-    backup = reading.backup && utility === 'down'
-    if (!utility) {
-      if (outage) outage.interrupted = true
-      return
-    }
-
-    const elapsed = reading.at - utilitySince
-    if (utility === 'down') {
-      if (outage) {
-        outage.lastDown = reading.at
-        return
-      }
-
-      if (elapsed < windows.lossMs) return
-
-      state.outage = { start: utilitySince, lastDown: reading.at, interrupted: false }
-      const battery = reading.soc === null ? '' : ' · Battery ' + Math.round(reading.soc) + '%'
-
-      delivery.enqueue(
-        'grid',
-        `${site} · Grid outage at ${local.format(utilitySince)}${battery}`,
-      )
-      return
-    }
-
-    if (!outage || elapsed < windows.restoreMs) return
-
-    state.completed.push({ start: outage.start, end: utilitySince })
+  function restoreGrid(outage: Outage, since: number) {
+    state.completed.push({ start: outage.start, end: since })
     state.completed = state.completed.slice(-256)
     state.outage = null
 
-    const elapsedTime = duration(utilitySince - outage.start)
+    const elapsed = duration(since - outage.start)
     const detail = outage.interrupted
-      ? `${elapsedTime} between observations, coverage interrupted`
-      : `Outage lasted ${elapsedTime}`
+      ? `${elapsed} between observations, coverage interrupted`
+      : `Outage lasted ${elapsed}`
 
-    delivery.enqueue(
-      'grid',
-      `${site} · Grid restored at ${local.format(utilitySince)} · ${detail}`,
-    )
+    delivery.enqueue('grid', `${site} · Grid restored at ${local.format(since)} · ${detail}`)
+  }
+
+  function checkGrid(reading: Reading, now: number) {
+    const at = meterTime(reading, now, staleMs)
+    if (at === null) return interruptGrid()
+    if (at <= lastMeter) return
+
+    // A new PV or SOC sample is not a new grid measurement. A missing
+    // sweep or a gap outside the alignment tolerance breaks continuity.
+    if (at - lastMeter > skewMs) interruptGrid()
+    if (at - lastMeter > staleMs) online = false
+    lastMeter = at
+
+    // This installation draws a small amount even when nearly balanced.
+    // Either sign establishes a connection. Never compare rounded kW.
+    const zero = reading.grid === 0
+    if (!run || run.zero !== zero) run = { zero, since: at }
+
+    const elapsed = at - run.since
+    if (!zero) {
+      online = true
+      if (state.outage && elapsed >= windows.restoreMs) restoreGrid(state.outage, run.since)
+      return
+    }
+
+    if (state.outage) {
+      state.outage.lastDown = at
+      return
+    }
+
+    if (elapsed < windows.lossMs) return
+
+    state.outage = { start: run.since, lastDown: at, interrupted: false }
+
+    const socAt = reading.socAt ?? reading.at
+    const soc = socAt <= now && now - socAt <= staleMs ? reading.soc : null
+    const battery = soc === null ? '' : ` · Battery ${Math.round(soc)}%`
+
+    delivery.enqueue('grid', `${site} · Grid outage at ${local.format(run.since)}${battery}`)
   }
 
   function observe(reading: Reading | null, now: number) {
@@ -269,7 +211,13 @@ export function createMonitor(options: Options) {
 
     // A quick restart can return the exact last sample. It can initialize
     // the display, but must never advance an incident or recovery clock.
-    if (awaitingSource && fresh && reading.at === previous) observeMeter(reading, now)
+    if (awaitingSource && fresh && reading.at === previous && !state.outage) {
+      const at = meterTime(reading, now, staleMs)
+      if (at !== null && reading.grid !== 0) {
+        lastMeter = at
+        online = true
+      }
+    }
 
     // Don't report a stale pre-restart reading while the initial query is still running.
     const resumed = awaitingSource && (next !== null || now - firstPoll >= staleMs)
@@ -281,10 +229,9 @@ export function createMonitor(options: Options) {
     const lostCoverage = gap && (hasFreshData || state.outage?.interrupted === false)
     if (lostCoverage) {
       recoveringFrom = null
-      utility = null
-      exchange.reset()
+      online = false
+      interruptGrid()
       hasFreshData = false
-      if (state.outage) state.outage.interrupted = true
     }
 
     if (next) {
@@ -303,17 +250,10 @@ export function createMonitor(options: Options) {
 
   function status(now: number): Grid {
     const { outage, unavailableSince, lastGood } = state
-    const fresh = lastGood !== null && now - lastGood <= staleMs
+    const fresh = lastGood !== null && now - lastGood <= staleMs && now - lastMeter <= staleMs
     let grid: Grid['state'] = 'unknown'
-    let evidence: Grid['evidence'] = 'unknown'
-    if (fresh && utility) {
-      if (outage) grid = 'down'
-      else if (utility === 'up') grid = 'up'
-      if (grid !== 'unknown') evidence = 'verified'
-    } else if (fresh && !outage && exchange.online(now)) {
-      grid = 'up'
-      evidence = 'inferred'
-    }
+    if (fresh && outage) grid = 'down'
+    else if (fresh && online) grid = 'up'
 
     const outages = state.completed.filter(
       (interval) => interval.end !== null && interval.end > now - rangeSpec('30d').windowMs,
@@ -322,10 +262,8 @@ export function createMonitor(options: Options) {
 
     return {
       state: grid,
-      evidence,
       since: outage?.start ?? null,
       lastDown: outage?.lastDown ?? null,
-      backup: grid === 'down' && backup,
       unavailableSince,
       lastGood,
       outages,

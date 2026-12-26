@@ -20,8 +20,6 @@ function sample(at: number, watts: number): Reading {
     home: 2000,
     grid: 2000 - watts,
     soc: 70,
-    utility: null,
-    backup: false,
   }
 }
 

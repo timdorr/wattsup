@@ -40,8 +40,6 @@ export function startSampler(
       reading &&
       complete &&
       now - complete.at <= staleMs &&
-      reading.utility === complete.utility &&
-      reading.backup === complete.backup &&
       [reading.solar, reading.home, reading.grid, reading.battery].every(
         (value) => value === null,
       )

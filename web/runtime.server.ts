@@ -27,7 +27,6 @@ export function startRuntime() {
     site: process.env.SITE_NAME ?? 'Home',
     timeZone: site.timeZone,
     staleMs,
-    exchange: site.exchange,
     stateDirectory,
     webhook: process.env.DELIVERY === 'live' ? required('SLACK_WEBHOOK_URL') : undefined,
     windows: {

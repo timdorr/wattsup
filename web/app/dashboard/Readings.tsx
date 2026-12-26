@@ -43,7 +43,6 @@ interface TileProps {
   unknown?: boolean
   online?: boolean
   lastDown?: string | null
-  backup?: boolean
 }
 
 function Value({ watts, down, unknown, lastReading, name, thresholds }: TileProps) {
@@ -71,9 +70,8 @@ function Value({ watts, down, unknown, lastReading, name, thresholds }: TileProp
   )
 }
 
-function Detail({ name, watts, down, unknown, backup, lastDown }: TileProps) {
-  if (down && backup) return <strong className="font-heading text-ink">On backup</strong>
-  if (down) return 'Grid outage'
+function Detail({ name, watts, down, unknown, lastDown }: TileProps) {
+  if (down) return '0 W detected'
 
   if (unknown && lastDown) {
     return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
@@ -202,7 +200,6 @@ export function Readings({
         down={!stale && grid.state === 'down'}
         unknown={stale || grid.state === 'unknown'}
         lastDown={grid.since === null ? null : lastDown}
-        backup={grid.backup}
       />
     </div>
   )

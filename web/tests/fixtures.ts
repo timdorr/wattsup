@@ -267,7 +267,7 @@ function fixturePrediction(scene: string, range: RangeKey, soc: number, end: num
 
   for (let at = end - windowMs; at <= end; at += step) {
     const values = scenePoint(scene, (at - nineAM) / minute)
-    addBatterySample(energy, { at, ...values, utility: null, backup: false })
+    addBatterySample(energy, { at, ...values })
   }
 
   return predictBattery(configuration, scene === 'failure' ? null : soc, energy, windowMs)
@@ -279,7 +279,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
   const outage = scene === 'outage'
   const { time, energy, reading } = scenes[scene as keyof typeof scenes] ?? scenes.normal
   const at = nineAM + time * minute
-  const utility = outage ? 'down' : 'up'
+  const gridState = outage ? 'down' : 'up'
   const since = outage ? nineAM + outageStart * minute : null
   const history: Bucket[] = []
 
@@ -289,7 +289,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
     history.push({ at: at - i * bucketMs, ...values, min: values, max: values })
   }
 
-  const current: Reading = { at, ...reading, utility, backup: outage }
+  const current: Reading = { at, ...reading, gridAt: at }
   const nextCharge = chargingWindow('America/New_York', { startHour: 23, endHour: 7 })
   const prediction = fixturePrediction(scene, range, reading.soc, at)
 
@@ -306,9 +306,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
     staleMs: 5000,
     reading: current,
     grid: {
-      evidence: failure ? 'unknown' : 'verified',
-      state: failure ? 'unknown' : utility,
-      backup: outage,
+      state: failure ? 'unknown' : gridState,
       since,
       lastDown: outage ? at : null,
       lastGood: at,
