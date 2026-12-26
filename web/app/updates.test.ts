@@ -50,6 +50,7 @@ test('a delayed loader can change the chart but cannot rewind live readings or t
   expect(displayed.range).toBe('30d')
   expect(displayed.reading).toBe(live.reading)
   expect(displayed.today).toBe(live.today)
+  expect(displayed.prediction?.state).toBe('unavailable')
 })
 
 test('a reset at the same timestamp switches ranges before the next incremental update', () => {

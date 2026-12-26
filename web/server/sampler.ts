@@ -1,19 +1,21 @@
 import type { Reading, Snapshot } from '../model.ts'
-import { defaultRange, type RangeKey } from '../ranges.ts'
+import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
 import { defaultThresholds } from '../thresholds.ts'
 
 import type { createMonitor } from './incidents.ts'
 import type { createSource } from './postgres.ts'
+import type { Site } from './site.ts'
+
 import { createEvents } from './events.ts'
+import { predictBattery } from './prediction.ts'
 
 export function startSampler(
   source: ReturnType<typeof createSource>,
   monitor: ReturnType<typeof createMonitor>,
-  timeZone: string,
+  site: Site,
   staleMs: number,
-  thresholds = defaultThresholds,
-  chartGapMs = 15_000,
 ) {
+  const { timeZone, thresholds = defaultThresholds, chartGapMs = 15000 } = site
   const stream = createEvents()
   let reading: Reading | null = null
   let complete: Reading | null = null
@@ -42,6 +44,23 @@ export function startSampler(
         (value) => value === null,
       )
 
+    // A held power frame must not hide a newer SOC or extend its lifetime.
+    const socAt = reading?.socAt ?? reading?.at
+    const freshSoc = socAt !== undefined && now - socAt <= staleMs
+    const soc = freshSoc ? (reading?.soc ?? null) : null
+    const current = hold && complete ? { ...complete, soc, socAt } : reading
+
+    const { batteryEnergy, ...history } = summary
+    const prediction =
+      site.battery.capacityKwh === undefined
+        ? null
+        : predictBattery(
+            site.battery,
+            history.historyLoading ? null : soc,
+            batteryEnergy,
+            rangeSpec(range).windowMs,
+          )
+
     return {
       now,
       timeZone,
@@ -49,9 +68,10 @@ export function startSampler(
       chartGapMs,
       range,
       thresholds,
-      reading: hold ? complete : reading,
+      reading: current,
+      prediction,
       grid: monitor.status(now),
-      ...summary,
+      ...history,
     }
   }
 

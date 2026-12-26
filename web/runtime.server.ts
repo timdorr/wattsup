@@ -37,14 +37,7 @@ export function startRuntime() {
   })
 
   const source = createSource(site, database, stateDirectory)
-  host.wattsup = startSampler(
-    source,
-    monitor,
-    site.timeZone,
-    staleMs,
-    site.thresholds,
-    site.chartGapMs,
-  )
+  host.wattsup = startSampler(source, monitor, site, staleMs)
   return host.wattsup
 }
 

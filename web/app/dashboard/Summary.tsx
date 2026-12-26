@@ -1,8 +1,10 @@
-import type { Bucket, Today, PowerPoint } from '../../model'
+import type { BatteryPrediction, Bucket, Today, PowerPoint } from '../../model'
+import type { RangeKey } from '../../ranges'
 import { chargeColor, type Thresholds } from '../../thresholds'
 
 import { Icon } from './icons'
 import { Crosshair } from './Inspection'
+import { Prediction } from './Prediction'
 import { Sparkline } from './Sparkline'
 import { TimeAxis, TimeGrid } from './TimeAxis'
 import type { Timeline } from './timeline'
@@ -15,6 +17,8 @@ interface SummaryProps {
 }
 
 interface LevelProps {
+  range: RangeKey
+  prediction: BatteryPrediction | null
   stale: boolean
   axis: Timeline
   history: Bucket[]
@@ -23,7 +27,16 @@ interface LevelProps {
   thresholds: Thresholds
 }
 
-export function BatteryLevel({ history, soc, stale, axis, thresholds, gapMs }: LevelProps) {
+export function BatteryLevel({
+  history,
+  soc,
+  stale,
+  axis,
+  thresholds,
+  gapMs,
+  range,
+  prediction,
+}: LevelProps) {
   const { bucketMs, position } = axis
   const levels = history.flatMap(({ min, max }) => [min.soc, max.soc]).filter((n) => n !== null)
   const low = Math.min(...levels)
@@ -35,6 +48,9 @@ export function BatteryLevel({ history, soc, stale, axis, thresholds, gapMs }: L
   const first = history[0]?.soc
   const firstLabel = first != null ? Math.round(first) + '%' : null
   const dense = axis.multiDay || axis.twoRows
+  const chartSize = prediction
+    ? 'mt-10 h-[calc(var(--level-height)-0.75rem)] narrow:mt-8 narrow:h-(--level-height)'
+    : 'mt-38 h-(--level-height) narrow:mt-28'
   const level = soc === null ? 'N/A' : `${Math.round(soc)}%`
 
   return (
@@ -63,8 +79,10 @@ export function BatteryLevel({ history, soc, stale, axis, thresholds, gapMs }: L
         )}
       </div>
 
+      {prediction && <Prediction prediction={prediction} range={range} />}
+
       <div className={dense ? 'ml-76 narrow:ml-80' : ''}>
-        <div className="relative mt-38 h-(--level-height) narrow:mt-28">
+        <div className={`relative ${chartSize}`}>
           {dense && first != null && (
             <span
               className="absolute right-full mr-12 -translate-y-1/2 text-scale text-label"

@@ -21,7 +21,16 @@ interface Props {
 export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeChange }: Props) {
   const { reading, grid, history, timeZone, range } = snapshot
   const stale = !reading || now - reading.at > snapshot.staleMs
-  const end = reading?.at ?? grid.lastGood ?? history.at(-1)?.at ?? now
+  const socAt = reading?.socAt ?? reading?.at
+  const staleSoc = stale || socAt === undefined || now - socAt > snapshot.staleMs
+  const hidePrediction =
+    staleSoc ||
+    reconnecting ||
+    reading?.soc == null ||
+    snapshot.historyLoading ||
+    pendingRange !== null
+
+  const end = grid.lastGood ?? reading?.at ?? history.at(-1)?.at ?? now
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'short' })
   const chart = {
     history,
@@ -60,7 +69,16 @@ export function Dashboard({ snapshot, now, reconnecting, pendingRange, onRangeCh
           className="mt-42 grid grid-cols-[1196fr_534fr] grid-rows-[min-content_1fr]
           gap-x-62 narrow:grid-cols-1 narrow:grid-rows-none"
         >
-          <BatteryLevel {...chart} soc={reading?.soc ?? null} />
+          <BatteryLevel
+            {...chart}
+            stale={staleSoc}
+            soc={reading?.soc ?? null}
+            prediction={
+              snapshot.prediction && hidePrediction
+                ? { state: 'unavailable' }
+                : snapshot.prediction
+            }
+          />
 
           <History
             {...chart}

@@ -8,13 +8,14 @@ import type { Reading, Update } from '../model.ts'
 import { fixture } from '../tests/fixtures.ts'
 import { createMonitor } from './incidents.ts'
 import { startSampler } from './sampler.ts'
+import { readSite } from './site.ts'
 import { status } from './status.ts'
 
 const initial = fixture()
 const reading = initial.reading!
 const poll = vi.fn<() => Promise<Reading[]>>()
 
-function setup() {
+function setup(loading = false) {
   vi.useFakeTimers({ now: reading.at })
   const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
   const settings = { site: 'Test', timeZone: 'UTC', staleMs: 8000, stateDirectory }
@@ -24,14 +25,17 @@ function setup() {
     observation: () => null,
     summary: () => ({
       dailyPower: [],
-      historyLoading: false,
+      batteryEnergy: { wattHours: 6000, coveredMs: 3600000 },
+      historyLoading: loading,
       history: initial.history.slice(-2),
       today: initial.today,
     }),
     close: async () => {},
   }
 
-  const sampler = startSampler(source, monitor, settings.timeZone, settings.staleMs)
+  const site = readSite('site.example.json')
+  site.battery.capacityKwh = 153.6
+  const sampler = startSampler(source, monitor, site, settings.staleMs)
   return { sampler, stateDirectory }
 }
 
@@ -140,7 +144,15 @@ test('brief skew holds a complete frame without extending its freshness', async 
 
   try {
     await vi.advanceTimersByTimeAsync(6000)
-    expect(sampler.snapshot().reading).toEqual(reading)
+    expect(sampler.snapshot().reading).toMatchObject({
+      at: reading.at,
+      battery: reading.battery,
+      soc: 80,
+    })
+    expect(sampler.snapshot().prediction).toMatchObject({
+      state: 'discharging',
+      hoursRemaining: 15.36,
+    })
 
     await vi.advanceTimersByTimeAsync(3000)
     expect(status(sampler.snapshot())).toMatchObject({
@@ -149,6 +161,39 @@ test('brief skew holds a complete frame without extending its freshness', async 
       home_w: null,
       battery_soc_pct: 80,
     })
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('a fresh power reading cannot refresh stale SOC or override the historical direction', async () => {
+  poll
+    .mockResolvedValueOnce([reading])
+    .mockImplementation(async () => [{ ...reading, at: Date.now(), socAt: reading.at }])
+  const { sampler, stateDirectory } = setup()
+  try {
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sampler.snapshot().reading?.battery).toBeLessThan(0)
+    expect(sampler.snapshot().prediction).toMatchObject({
+      state: 'discharging',
+      averagePowerKw: 6,
+    })
+
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(sampler.snapshot().prediction?.state).toBe('unavailable')
+  } finally {
+    await sampler.close()
+    rmSync(stateDirectory, { recursive: true })
+  }
+})
+
+test('even sufficient coverage cannot show a projection during a history repair', async () => {
+  poll.mockResolvedValue([reading])
+  const { sampler, stateDirectory } = setup(true)
+  try {
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sampler.snapshot().prediction?.state).toBe('unavailable')
   } finally {
     await sampler.close()
     rmSync(stateDirectory, { recursive: true })

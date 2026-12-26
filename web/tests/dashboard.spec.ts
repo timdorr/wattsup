@@ -32,6 +32,9 @@ const cases = {
   dip: ['11:42:00 AM', '2.7', '10.0', '4.0', 'Discharging', '3.3', 'Importing', '73%'],
   charge: ['36.0', '20.3', 'Charging', '10.1', 'Exporting', '46%'],
   discharge: ['29.8', '19.2', 'Discharging', '6.9', 'Importing', '16%'],
+  holding: ['Holding steady', '1h average'],
+  full: ['Fully charged', '100%'],
+  reserve: ['At reserve', '20%'],
   outage: [
     '12:45:00 PM',
     'Grid outage',

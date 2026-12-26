@@ -11,7 +11,14 @@ export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Sna
   if (initial.range === live.range) return live
 
   const { range, history, historyLoading } = initial
-  return { ...live, range, history, historyLoading }
+
+  // The old stream's projection belongs to another window. Wait for the
+  // first event in this range if the loader also missed a change in charge.
+  const changed = initial.reading?.soc !== live.reading?.soc
+  const prediction: Snapshot['prediction'] =
+    changed && initial.prediction ? { state: 'unavailable' } : initial.prediction
+
+  return { ...live, range, history, historyLoading, prediction }
 }
 
 export function useTelemetry(initial: Snapshot) {

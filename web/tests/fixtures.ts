@@ -1,5 +1,7 @@
 import type { Bucket, Snapshot, Values } from '../model.ts'
 import { defaultRange, rangeSpec, type RangeKey } from '../ranges.ts'
+import { addBatterySample, emptyBatteryBlock } from '../server/batteryEnergy.ts'
+import { predictBattery } from '../server/prediction.ts'
 import { defaultThresholds } from '../thresholds.ts'
 
 const minute = 60_000
@@ -18,6 +20,21 @@ const scenes = {
     time: 210,
     reading: { solar: 3700, home: 29800, battery: 19200, grid: 6900, soc: 16 },
     energy: { solar: 43.5, home: 72.7, imported: 8.2, exported: 1.4 },
+  },
+  holding: {
+    time: 210,
+    reading: { solar: 6200, home: 6200, battery: 0, grid: 0, soc: 78 },
+    energy: { solar: 54.1, home: 54.4, imported: 2.5, exported: 2.2 },
+  },
+  full: {
+    time: 210,
+    reading: { solar: 18400, home: 6200, battery: 0, grid: -12200, soc: 100 },
+    energy: { solar: 65.2, home: 49.1, imported: 1.2, exported: 9.2 },
+  },
+  reserve: {
+    time: 210,
+    reading: { solar: 2400, home: 6200, battery: 0, grid: 3800, soc: 20 },
+    energy: { solar: 28.3, home: 61.5, imported: 14.3, exported: 0 },
   },
   normal: {
     time: 210,
@@ -124,9 +141,47 @@ function historyPoint(time: number): Values {
   return { solar, home, battery, grid: net - battery, soc }
 }
 
+function atLimit(name: string, t: number, elapsed: number) {
+  const values = historyPoint(t)
+  if (name === 'holding') {
+    values.soc = 78 - Math.sin(elapsed / 5) * 0.6
+    values.battery = Math.round(1900 * Math.sin((Math.PI * elapsed) / 10))
+  } else {
+    const amount = Math.max(0, elapsed - 12)
+    const full = name === 'full'
+    values.soc = full ? Math.max(60, 100 - amount / 6) : Math.min(60, 20 + amount / 10)
+    const watts = full ? -10_200 : 6400
+    values.battery = elapsed < 12 ? 0 : watts
+    if (!full) values.solar = Math.round((values.solar ?? 0) * 0.13)
+  }
+
+  values.grid = (values.home ?? 0) - (values.solar ?? 0) - values.battery
+  return values
+}
+
+// Two hours supplying 14 kW, then one hour absorbing 10 kW. Only the
+// selected window changes when a browser switches between the two.
+function mixedFlow(elapsed: number) {
+  const battery = elapsed <= 60 ? -10000 : 14000
+  const solar = Math.round(18400 - 60 * elapsed + 750 * Math.sin(elapsed / 7))
+  const grid = elapsed <= 60 ? -2200 : 1200
+  const discharged = (14 * Math.max(0, elapsed - 60)) / 60
+  const charged = (10 * Math.min(60, elapsed)) / 60
+  const soc = 78 + (discharged - charged) / 1.536
+
+  return { solar, home: solar + battery + grid, battery, grid, soc }
+}
+
 function scenePoint(name: string, t: number) {
   const scene = scenes[name as keyof typeof scenes] ?? scenes.normal
   if (t === scene.time) return { ...scene.reading }
+
+  const elapsed = scene.time - t
+  if (name === 'mixed' && elapsed <= 180) return mixedFlow(elapsed)
+  if (name === 'full' || name === 'holding' || name === 'reserve') {
+    return atLimit(name, t, elapsed)
+  }
+
   if ((name !== 'charge' && name !== 'discharge') || t < 140) return historyPoint(t)
 
   const phase = Math.cos((scene.time - t) / 9)
@@ -161,6 +216,29 @@ function daily(time: number, scene: string) {
   return points
 }
 
+// Integrate the underlying fixture before reducing it to plot buckets.
+function fixturePrediction(scene: string, range: RangeKey, soc: number, end: number) {
+  const configuration = {
+    register: 190,
+    meters: [[1]],
+    wattsPerUnit: 1,
+    capacityKwh: 153.6,
+    minimumSoc: 20,
+    maximumSoc: 100,
+    deadbandW: 100,
+  }
+  const { windowMs } = rangeSpec(range)
+  const energy = emptyBatteryBlock()
+  const step = scene === 'mixed' ? 1000 : 15000
+
+  for (let at = end - windowMs; at <= end; at += step) {
+    const values = scenePoint(scene, (at - nineAM) / minute)
+    addBatterySample(energy, { at, ...values, utility: null, backup: false })
+  }
+
+  return predictBattery(configuration, scene === 'failure' ? null : soc, energy, windowMs)
+}
+
 export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snapshot {
   const { bucketCount, bucketMs } = rangeSpec(range)
   const failure = scene === 'failure'
@@ -178,6 +256,7 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
   }
 
   return {
+    prediction: fixturePrediction(scene, range, reading.soc, at),
     dailyPower: daily(time, scene),
     chartGapMs: 15_000,
     range,
