@@ -1,208 +1,209 @@
-import { useEffect, useId, useRef, useState } from 'react'
-
-import type { BatteryPrediction } from '../model'
+import type { BatteryPrediction, GridCharge, Overnight } from '../model'
 import type { RangeKey } from '../ranges'
 
+import { BatteryDetails } from './BatteryDetails'
 import { Icon } from './icons'
+import { chargingHours } from './OvernightTarget'
 
 const messages = {
   full: 'Fully charged',
   reserve: 'At reserve',
   holding: 'Holding steady',
+  reached: 'Target reached',
+  waiting: 'Waiting to charge',
+  calculating: 'Calculating charge time',
+  unavailable: '',
 }
-
-type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
 
 interface Props {
   sidebar: boolean
   now: number
+  soc: number | null
+  overnight?: Overnight
   prediction: BatteryPrediction
   range: RangeKey
   clock: Intl.DateTimeFormat
 }
 
-function duration(hours: number, compact = false) {
-  if (!Number.isFinite(hours) || hours < 0) return ''
+function duration(hours: number) {
+  if (hours === 0) return '0m'
   if (hours < 1 / 60) return '<1m'
 
   const minutes = Math.round(hours * 60)
   const whole = Math.floor(minutes / 60)
-  const rest = String(minutes % 60).padStart(2, '0')
-  if (compact) return `${whole}:${rest}`
   if (minutes < 60) return minutes + 'm'
-  if (whole < 24) return `${whole}h ${rest}m`
+  if (whole < 100) return `${whole}h ${String(minutes % 60).padStart(2, '0')}m`
 
   const rounded = Math.round(hours)
   return `${Math.floor(rounded / 24)}d ${rounded % 24}h`
 }
 
 function windowEstimate(
-  schedule: Moving['gridCharge'],
-  now: number,
+  { startsAt, marginHours, projectedSoc }: GridCharge,
   clock: Intl.DateTimeFormat,
 ) {
-  if (!schedule || schedule.startsAt <= now) return null
-
-  // Both projections use the same SOC measurement and unrounded discharge rate.
-  const { startsAt, marginHours, projectedSoc } = schedule
-  const enough = marginHours >= 0
-  const hours = Math.abs(marginHours)
   const time = clock.format(startsAt).replace(':00', '')
   const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
   const level = Math.round(projectedSoc) + '%'
-  const remaining = hours === 0 ? '0:00' : duration(hours, true)
-  const detail = hours === 0 ? '0m' : duration(hours)
-
-  return {
-    enough,
-    time,
-    level,
-    label: `${level} at ${shortTime} (${remaining} ${enough ? 'left' : 'short'})`,
-    description: `${level} at ${time}. ${detail} ${enough ? 'left above reserve' : 'short of grid charging'}`,
-    detail,
+  const enough = marginHours === null || marginHours >= 0
+  const margin = marginHours === null ? null : duration(Math.abs(marginHours))
+  let description = `${level} at ${time}.`
+  if (margin) {
+    description += ` ${margin} ${enough ? 'left above reserve' : 'short of grid charging'}.`
   }
+
+  return { time, level, margin, enough, description, label: `${level} at ${shortTime}` }
 }
 
-function Estimate({ prediction, range, clock, now, sidebar }: Props & { prediction: Moving }) {
-  const [open, setOpen] = useState(false)
-  const container = useRef<HTMLDivElement>(null)
-  const id = useId()
+type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
 
-  useEffect(() => {
-    if (!open) return
+interface Estimate {
+  label: string
+  rows: string[][]
+  note?: string
+}
 
-    function dismiss(event: PointerEvent) {
-      if (!container.current?.contains(event.target as Node)) setOpen(false)
-    }
-
-    function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
-    }
-
-    document.addEventListener('pointerdown', dismiss)
-    document.addEventListener('keydown', escape)
-
-    return () => {
-      document.removeEventListener('pointerdown', dismiss)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
-
+function movingEstimate(prediction: Moving, { soc, range, clock }: Props) {
+  const rows: string[][] = []
+  let note: string | undefined
   const charging = prediction.state === 'charging'
-  const target = charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
+  const session = prediction.overnight
+  const destination =
+    charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
+  const target = session ? 'target' : destination
   const remaining = duration(prediction.hoursRemaining)
-  const comparison = windowEstimate(prediction.gridCharge, now, clock)
-  const description = comparison
-    ? `${remaining} to ${target}. ${comparison.description}.`
-    : undefined
+  const label = `${remaining} to ${target}`
 
-  const details = [
-    [
-      `Weighted ${charging ? 'charge' : 'discharge'} (${range})`,
-      Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW',
-    ],
+  rows.push([
+    session
+      ? 'Average charging power'
+      : `Average ${charging ? 'charge' : 'discharge'} (${range})`,
+    Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW',
+  ])
+
+  if (session && soc !== null) {
+    rows.push(
+      ['Current SOC', Math.round(soc) + '%'],
+      ['Overnight target', prediction.targetSoc + '%'],
+    )
+  }
+
+  rows.push(
     [
       charging ? `Energy until ${target}` : 'Available above reserve',
       prediction.remainingKwh.toFixed(1) + ' kWh',
     ],
     ['Estimated time remaining', remaining],
-  ]
-  if (comparison) {
-    details.push(
-      ['Grid charging starts', comparison.time],
-      ['Projected battery level', comparison.level],
-      [
-        `${comparison.enough ? 'Runtime' : 'Shortfall'} at ${comparison.time}`,
-        comparison.detail,
-      ],
-    )
+  )
+
+  if (session) {
+    rows.push(['Estimated completion', clock.format(session.completionAt)])
+    if (session.late) {
+      note = `At this rate, the battery will fall short when the window closes at ${clock.format(session.endsAt)}.`
+    }
   }
 
-  return (
-    <div
-      ref={container}
-      className={`relative narrow:static ${sidebar ? 'w-full' : ''}`}
-      onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse') setOpen(true)
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse') setOpen(false)
-      }}
-    >
-      <button
-        type="button"
-        aria-label={description}
-        aria-describedby={open ? id : undefined}
-        onFocus={(event) => {
-          if (event.currentTarget.matches(':focus-visible')) setOpen(true)
-        }}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen(true)}
-        className="flex h-42 items-center gap-12 cursor-help rounded-sm font-semibold
-          focus-visible:outline-2 focus-visible:outline-home narrow:h-88 max-[350px]:gap-6"
-      >
-        <span
-          className={`flex items-center gap-8 ${charging ? 'text-battery' : 'text-warning'}`}
-        >
-          <Icon name={charging ? 'up' : 'down'} className="size-24 narrow:size-32" />
-          {duration(prediction.hoursRemaining, true)} to {target}
-        </span>
+  return { label, rows, note }
+}
 
-        {comparison && (
-          <>
-            <span className="text-muted"> · </span>
+function estimate(props: Props) {
+  const { prediction, clock, now, overnight } = props
+  const { gridCharge } = prediction
+  const comparison =
+    gridCharge && gridCharge.startsAt > now ? windowEstimate(gridCharge, clock) : null
+  const details: Estimate =
+    'hoursRemaining' in prediction
+      ? movingEstimate(prediction, props)
+      : { label: messages[prediction.state], rows: [] }
+  const { rows } = details
 
-            <span
-              className={`flex items-center gap-8 ${comparison.enough ? 'text-reading-green' : 'text-outage'}`}
-            >
-              <Icon
-                name={comparison.enough ? 'check' : 'warning'}
-                className="size-24 narrow:size-32"
-              />
-              {comparison.label}
-            </span>
-          </>
-        )}
-      </button>
+  if (comparison && gridCharge) {
+    const { time, level, margin, enough } = comparison
+    rows.push([`Projected SOC at ${time}`, level])
 
-      {open && (
-        <dl
-          id={id}
-          role="tooltip"
-          className={`pointer-events-none absolute z-10 grid gap-16
-            rounded-xl border border-line bg-surface p-22 text-scale text-label shadow-xl
-            narrow:top-full narrow:bottom-auto narrow:left-0 narrow:w-full narrow:text-meta
-            ${sidebar ? 'left-0 top-full w-full' : 'right-0 bottom-full w-474'}`}
-        >
-          {details.map(([label, value]) => (
-            <div key={label} className="flex justify-between">
-              <dt>{label}</dt>
-              <dd className="font-bold text-ink">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  )
+    if (margin) rows.push([`${enough ? 'Runtime' : 'Shortfall'} at ${time}`, margin])
+
+    const { expected, requiredChargeKwh } = gridCharge
+    if (overnight?.state === 'ready' && expected && requiredChargeKwh !== undefined) {
+      const answer = { yes: 'Yes', no: 'No', near: 'Near target' }
+      rows.push(
+        ['Overnight target', overnight.targetSoc + '%'],
+        ['Grid charge expected', answer[expected]],
+        ['Expected battery charge', requiredChargeKwh.toFixed(1) + ' kWh'],
+      )
+      details.note =
+        'Assumes the current schedule and power trend continue. Grid imports may be higher due to household use and conversion losses.'
+    }
+  }
+
+  if (
+    overnight?.state === 'ready' &&
+    (comparison || ('overnight' in prediction && prediction.overnight))
+  ) {
+    rows.push(['Charging window', chargingHours(overnight)])
+  }
+
+  return { ...details, comparison }
 }
 
 export function Prediction(props: Props) {
   const { prediction, sidebar } = props
+  const { label, rows, comparison, note } = estimate(props)
+  const { state } = prediction
+  const style = 'flex h-42 items-center text-caption narrow:h-88 max-[350px]:text-scale'
+
+  if (!rows.length) {
+    const reached = state === 'reached'
+    return (
+      <div className={`${style} gap-8 ${reached ? 'text-battery' : 'text-muted'}`}>
+        {reached && <Icon name="check" className="size-24 narrow:size-32" />}
+        {label}
+      </div>
+    )
+  }
+
+  const charging = state === 'charging'
+  const comparisonStyle = !comparison?.margin
+    ? 'text-label'
+    : comparison.enough
+      ? 'text-reading-green'
+      : 'text-outage'
+  const description = comparison ? `${label}. ${comparison.description}` : label
 
   return (
-    <div
-      className={`h-42 text-caption narrow:h-88 max-[350px]:text-scale
-        max-[380px]:relative max-[380px]:order-last max-[380px]:w-full ${sidebar ? 'w-full' : ''}`}
+    <BatteryDetails
+      sidebar={sidebar}
+      label={description}
+      rows={rows}
+      note={note}
+      className={style}
     >
       {'hoursRemaining' in prediction ? (
-        <Estimate {...props} prediction={prediction} />
+        <span
+          className={`flex items-center gap-8 font-semibold ${charging ? 'text-battery' : 'text-warning'}`}
+        >
+          <Icon name={charging ? 'up' : 'down'} className="size-24 narrow:size-32" />
+          {label}
+        </span>
       ) : (
-        prediction.state !== 'unavailable' && (
-          <div className="flex h-full items-center text-muted">
-            {messages[prediction.state]}
-          </div>
-        )
+        <span className="text-muted">{label}</span>
       )}
-    </div>
+
+      {comparison && (
+        <>
+          <span className="text-muted">·</span>
+
+          <span className={`flex items-center gap-8 font-semibold ${comparisonStyle}`}>
+            {comparison.margin && (
+              <Icon
+                name={comparison.enough ? 'check' : 'warning'}
+                className="size-24 narrow:size-32"
+              />
+            )}
+            {comparison.label}
+          </span>
+        </>
+      )}
+    </BatteryDetails>
   )
 }

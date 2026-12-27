@@ -66,16 +66,34 @@ export type Overnight =
   | { state: 'unavailable' | 'stale' | 'uncertain' }
   | (ChargingSchedule & { state: 'ready'; observedAt: number; expiresAt: number })
 
-export type BatteryPrediction =
-  | { state: 'holding' | 'full' | 'reserve' | 'unavailable' }
+export interface GridCharge {
+  startsAt: number
+  marginHours: number | null
+  projectedSoc: number
+  expected?: 'yes' | 'no' | 'near'
+  requiredChargeKwh?: number
+}
+
+export type BatteryPrediction = (
+  | {
+      state:
+        | 'holding'
+        | 'full'
+        | 'reserve'
+        | 'unavailable'
+        | 'reached'
+        | 'waiting'
+        | 'calculating'
+    }
   | {
       state: 'charging' | 'discharging'
       averagePowerKw: number
       remainingKwh: number
       hoursRemaining: number
       targetSoc: number
-      gridCharge?: { startsAt: number; marginHours: number; projectedSoc: number }
+      overnight?: { endsAt: number; completionAt: number; late: boolean }
     }
+) & { gridCharge?: GridCharge }
 
 export interface Grid {
   state: 'up' | 'down' | 'unknown'

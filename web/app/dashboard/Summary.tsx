@@ -3,6 +3,7 @@ import { predictionRange } from '../ranges'
 import { chargeColor } from '../thresholds'
 
 import { Icon } from './icons'
+import { OvernightTarget } from './OvernightTarget'
 import { PlotFrame, type ChartProps } from './PlotFrame'
 import { Prediction } from './Prediction'
 import { Sparkline } from './Sparkline'
@@ -16,6 +17,10 @@ interface LevelProps extends ChartProps {
 export function BatteryLevel(props: LevelProps) {
   const { now, clock, stale, traces, prediction, sidebar } = props
   const { history, thresholds, range, reading } = props.snapshot
+  const schedule = props.snapshot.overnight
+  // A stalled stream cannot keep a confirmed target current indefinitely.
+  const expired = schedule?.state === 'ready' && now >= schedule.expiresAt
+  const overnight = expired ? { state: 'stale' as const } : schedule
   const soc = reading?.soc ?? null
   const levels = history.flatMap(({ min, max }) => [min.soc, max.soc]).filter((n) => n !== null)
   const low = Math.min(...levels)
@@ -27,17 +32,22 @@ export function BatteryLevel(props: LevelProps) {
   const level = soc === null ? 'N/A' : `${Math.round(soc)}%`
   const unavailable = stale || soc === null
   const interval = predictionRange(range)
+  const levelStyle = overnight
+    ? 'text-level'
+    : sidebar
+      ? 'ml-auto text-percent'
+      : 'text-level narrow:ml-auto'
   const layout = sidebar
     ? 'col-start-2 row-start-1 border-l border-line pl-43 pb-24'
     : 'col-start-1 row-start-2 mt-(--chart-gap) h-(--level-height)'
 
   return (
     <section
-      className={`flex flex-col narrow:mt-40 narrow:h-auto narrow:border-l-0 narrow:border-b
+      className={`flex min-w-0 flex-col narrow:mt-40 narrow:h-auto narrow:border-l-0 narrow:border-b
         narrow:border-line narrow:pb-36 narrow:pl-0 ${layout}`}
     >
       <div
-        className={`flex items-center gap-x-36 narrow:flex-wrap narrow:gap-x-12
+        className={`relative flex items-center gap-x-16 narrow:flex-wrap narrow:gap-x-12
         ${sidebar ? 'flex-wrap' : ''}`}
       >
         <h2 className="font-heading text-detail font-bold tracking-[-0.017em]">
@@ -46,29 +56,38 @@ export function BatteryLevel(props: LevelProps) {
 
         <span
           className={`font-number font-bold tracking-tight transition-colors duration-300
-            motion-reduce:transition-none narrow:ml-auto max-[380px]:order-1
-            ${sidebar ? 'ml-auto text-percent' : 'text-level'}
+            motion-reduce:transition-none
+            ${levelStyle}
             ${unavailable ? 'text-muted' : chargeColor(soc, thresholds)}`}
         >
-          {stale && soc !== null && 'Last '}
+          {stale && soc !== null && (
+            <span>
+              <Icon name="clock" className="mr-6 inline size-24 align-middle text-warning" />
+              <span className="sr-only">Last </span>
+            </span>
+          )}
           {level}
         </span>
 
+        {overnight && <OvernightTarget overnight={overnight} clock={clock} sidebar={sidebar} />}
+
         {prediction && (
           <div
-            className={`relative flex items-center justify-between gap-36 narrow:w-full narrow:gap-8 max-[380px]:contents
+            className={`flex items-center justify-between gap-36 narrow:w-full narrow:gap-8
             ${sidebar ? 'w-full' : 'ml-auto'}`}
           >
             <Prediction
-              prediction={prediction}
+              prediction={expired ? { state: 'unavailable' } : prediction}
+              soc={soc}
+              overnight={overnight}
               range={interval}
               clock={clock}
               now={now}
               sidebar={sidebar}
             />
 
-            {!sidebar && prediction.state !== 'unavailable' && (
-              <span className="text-scale text-muted">{interval} avg</span>
+            {!sidebar && !overnight && prediction.state !== 'unavailable' && (
+              <span className="text-scale text-muted max-[380px]:hidden">{interval} avg</span>
             )}
           </div>
         )}
