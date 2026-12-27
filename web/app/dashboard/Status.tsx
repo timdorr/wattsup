@@ -1,4 +1,4 @@
-import type { Snapshot } from '../../model'
+import type { Snapshot } from '../model'
 
 import { Icon } from './icons'
 import type { PowerStatus } from './powerStatus'

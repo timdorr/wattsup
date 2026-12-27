@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import * as v from 'valibot'
 
-import { defaultThresholds } from '../thresholds.ts'
+import { defaultThresholds } from '../app/thresholds'
 
 const id = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(65535))
 const devices = v.pipe(v.array(id), v.nonEmpty())

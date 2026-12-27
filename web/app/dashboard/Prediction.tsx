@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
-import type { BatteryPrediction } from '../../model'
-import type { RangeKey } from '../../ranges'
+import type { BatteryPrediction } from '../model'
+import type { RangeKey } from '../ranges'
 
 import { formatCountdown, formatDuration } from './duration'
 import { Icon } from './icons'

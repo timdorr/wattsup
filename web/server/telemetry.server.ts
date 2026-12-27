@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events'
 
-import { powerChannels, type Reading, type Snapshot } from '../model'
-import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../ranges'
+import { powerChannels, type Reading, type Snapshot } from '../app/model'
+import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../app/ranges'
 
 import { chargingWindow, compareWithWindow } from './chargingWindow'
 import * as events from './events'

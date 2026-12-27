@@ -1,6 +1,6 @@
-import type { BatteryPrediction, Bucket, Grid, Today, PowerPoint } from '../../model'
-import { predictionRange, type RangeKey } from '../../ranges'
-import { chargeColor, type Thresholds } from '../../thresholds'
+import type { BatteryPrediction, Bucket, Grid, Today, PowerPoint } from '../model'
+import { predictionRange, type RangeKey } from '../ranges'
+import { chargeColor, type Thresholds } from '../thresholds'
 
 import { Icon } from './icons'
 import { Crosshair } from './Inspection'

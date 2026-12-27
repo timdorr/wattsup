@@ -1,5 +1,5 @@
-import { rangeSpec, type RangeKey } from '../../ranges'
-import { midnight } from '../../time'
+import { rangeSpec, type RangeKey } from '../ranges'
+import { midnight } from '../time'
 
 const hour = 3_600_000
 const day = 24 * hour

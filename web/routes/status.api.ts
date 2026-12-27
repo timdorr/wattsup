@@ -1,6 +1,6 @@
 import { response } from '@reduxjs/waypoint'
 
-import type { Reading } from '../model'
+import type { Reading } from '../app/model'
 import { current } from '../server/telemetry.server'
 
 function magnitude(value: number | null) {

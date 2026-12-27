@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { Grid } from '../../model'
+import type { Grid } from '../model'
 
 import { TimeAxis, TimeGrid } from './TimeAxis'
 import type { Timeline } from './timeline'

@@ -1,4 +1,4 @@
-import { parseRange, rangeOptions, rangeSpec, type RangeKey } from '../../ranges'
+import { parseRange, rangeOptions, rangeSpec, type RangeKey } from '../ranges'
 
 interface Props {
   range: RangeKey

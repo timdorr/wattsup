@@ -1,6 +1,6 @@
-import { powerChannels, type Bucket, type Reading, type RecentPower } from '../model.ts'
+import { powerChannels, type Bucket, type Reading, type RecentPower } from '../app/model'
 
-import type { Site } from './site.ts'
+import type { Site } from './site'
 
 export interface Metric {
   time: Date

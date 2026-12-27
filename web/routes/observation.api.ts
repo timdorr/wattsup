@@ -1,4 +1,4 @@
-import { isObservationRange } from '../ranges'
+import { isObservationRange } from '../app/ranges'
 import { observation } from '../server/telemetry.server'
 
 export function loader({ search }: Route.LoaderArgs) {

@@ -1,12 +1,12 @@
-import type { BatteryEnergy, Bucket, PowerPoint, Reading, Today, Values } from '../model.ts'
+import type { BatteryEnergy, Bucket, PowerPoint, Reading, Today, Values } from '../app/model'
 import {
   defaultRange,
   predictionRange,
   rangeSpec,
   type ObservationRange,
   type RangeKey,
-} from '../ranges.ts'
-import { midnight } from '../time.ts'
+} from '../app/ranges'
+import { midnight } from '../app/time'
 
 import {
   addBatterySample,
@@ -14,7 +14,7 @@ import {
   combineBattery,
   emptyBatteryBlock,
   maxGap,
-} from './batteryEnergy.ts'
+} from './batteryEnergy'
 
 export const block = 5 * 60_000
 const hour = 3_600_000

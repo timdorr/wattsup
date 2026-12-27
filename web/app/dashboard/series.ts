@@ -1,4 +1,4 @@
-import type { Bucket, Values } from '../../model'
+import type { Bucket, Values } from '../model'
 
 export interface Point {
   x: number

@@ -1,5 +1,5 @@
-import type { PowerChannel, Snapshot } from '../../model'
-import { powerColor, type Thresholds } from '../../thresholds'
+import type { PowerChannel, Snapshot } from '../model'
+import { powerColor, type Thresholds } from '../thresholds'
 
 import { Icon } from './icons'
 import type { PowerStatus } from './powerStatus'

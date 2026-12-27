@@ -1,8 +1,8 @@
-import type { Snapshot } from '../model'
-import type { RangeKey } from '../ranges'
+import type { Snapshot } from '../app/model'
+import type { RangeKey } from '../app/ranges'
 import { createHistory } from '../server/history'
 import { recentPower } from '../server/measurements'
-import { defaultThresholds } from '../thresholds'
+import { defaultThresholds } from '../app/thresholds'
 
 const now = Date.parse('2026-01-15T12:30:00Z')
 const reading = { at: now, solar: 18400, home: 6200, battery: -10000, grid: -2200, soc: 78 }

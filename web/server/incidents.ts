@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { Grid, Reading } from '../model.ts'
-import { rangeSpec } from '../ranges.ts'
+import type { Grid, Reading } from '../app/model'
+import { rangeSpec } from '../app/ranges'
 
-import { createDelivery, type Outbox } from './delivery.ts'
-import { skewMs } from './measurements.ts'
+import { createDelivery, type Outbox } from './delivery'
+import { skewMs } from './measurements'
 
 export const defaultWindows = {
   lossMs: 10_000,

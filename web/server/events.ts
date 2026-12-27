@@ -1,5 +1,5 @@
-import type { Snapshot, Update } from '../model'
-import type { RangeKey } from '../ranges'
+import type { Snapshot, Update } from '../app/model'
+import type { RangeKey } from '../app/ranges'
 
 const encoder = new TextEncoder()
 const clients = new Map<ReadableStreamDefaultController<Uint8Array>, RangeKey>()

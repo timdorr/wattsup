@@ -1,4 +1,4 @@
-import type { PowerPoint } from '../../model'
+import type { PowerPoint } from '../model'
 
 import { curve } from './geometry'
 

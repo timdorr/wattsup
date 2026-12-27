@@ -1,4 +1,4 @@
-import type { BatteryEnergy, Reading } from '../model.ts'
+import type { BatteryEnergy, Reading } from '../app/model'
 
 type Sample = { at: number; watts: number }
 

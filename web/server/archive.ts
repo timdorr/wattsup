@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { Bucket } from '../model.ts'
+import type { Bucket } from '../app/model'
 
-import { archiveStart, block } from './history.ts'
-import type { Site } from './site.ts'
+import { archiveStart, block } from './history'
+import type { Site } from './site'
 
 // Only completed UTC hours older than the recent frame buffer go on disk.
 // The cache is disposable. It never replaces the live feed or daily integration.

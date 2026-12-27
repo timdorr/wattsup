@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 
-import type { Values } from '../../model'
+import type { Values } from '../model'
 
 import { readingText, tooltipPosition } from './selection'
 

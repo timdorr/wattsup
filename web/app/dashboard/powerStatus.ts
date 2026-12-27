@@ -1,4 +1,4 @@
-import { powerChannels, type PowerChannel, type RecentPower } from '../../model'
+import { powerChannels, type PowerChannel, type RecentPower } from '../model'
 
 const warningMs = 15_000
 

@@ -3,7 +3,7 @@ import { response, useNavigate, useNavigation } from '@reduxjs/waypoint'
 import { Dashboard } from '../app/dashboard/Dashboard'
 import favicon from '../app/favicon.ico'
 import { useTelemetry } from '../app/useTelemetry'
-import { defaultRange, parseRange, type RangeKey } from '../ranges'
+import { defaultRange, parseRange, type RangeKey } from '../app/ranges'
 import { snapshot, weatherUrl } from '../server/telemetry.server'
 
 export function loader({ search }: Route.LoaderArgs) {

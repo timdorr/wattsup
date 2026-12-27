@@ -1,5 +1,5 @@
-import type { BatteryPrediction, Reading } from '../model.ts'
-import type { Site } from './site.ts'
+import type { BatteryPrediction, Reading } from '../app/model'
+import type { Site } from './site'
 
 const hour = 3_600_000
 

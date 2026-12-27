@@ -1,4 +1,4 @@
-import { parseRange } from '../ranges'
+import { parseRange } from '../app/ranges'
 import { subscribe } from '../server/events'
 import { snapshot } from '../server/telemetry.server'
 

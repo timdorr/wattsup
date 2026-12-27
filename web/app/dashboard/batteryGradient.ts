@@ -1,4 +1,4 @@
-import { powerColor, type Thresholds } from '../../thresholds'
+import { powerColor, type Thresholds } from '../thresholds'
 
 export function batteryGradient(thresholds: Thresholds, y: (watts: number) => number) {
   const [discharging, heavyDischarge] = thresholds.dischargingW

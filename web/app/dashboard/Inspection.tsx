@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 
-import type { Bucket, Values } from '../../model'
-import { rangeSpec, type RangeKey } from '../../ranges'
+import type { Bucket, Values } from '../model'
+import { rangeSpec, type RangeKey } from '../ranges'
 
 import { interpolatedValue } from './geometry'
 import { InspectionTooltip } from './InspectionTooltip'

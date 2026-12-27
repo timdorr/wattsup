@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 
-import type { Snapshot, Update } from '../model'
+import type { Snapshot, Update } from './model'
 import { received, type AppState } from '../store'
 
 // A response can be in flight while the old stream receives a newer reading.
 // Adopt the requested chart without rolling back the independent live values.
-export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Snapshot {
+function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Snapshot {
   if (!live || live.now < initial.now) return initial
   if (initial.range === live.range) return live
 

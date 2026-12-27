@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react'
 
-import type { Values } from '../../model'
-import type { Thresholds } from '../../thresholds'
+import type { Values } from '../model'
+import type { Thresholds } from '../thresholds'
 
 import { batteryGradient } from './batteryGradient'
 import { trace } from './geometry'

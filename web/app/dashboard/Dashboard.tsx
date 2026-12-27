@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 
-import type { Snapshot } from '../../model'
-import type { RangeKey } from '../../ranges'
+import type { Snapshot } from '../model'
+import type { RangeKey } from '../ranges'
 
 import { History } from './History'
 import { Inspection } from './Inspection'

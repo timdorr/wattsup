@@ -2,20 +2,20 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import postgres from 'postgres'
 
-import { powerChannels, type Bucket, type Reading, type RecentPower } from '../model.ts'
+import { powerChannels, type Bucket, type Reading, type RecentPower } from '../app/model'
 import {
   defaultRange,
   predictionRange,
   rangeOptions,
   rangeSpec,
   type RangeKey,
-} from '../ranges.ts'
+} from '../app/ranges'
 
-import { openArchive } from './archive.ts'
-import { maxGap } from './batteryEnergy.ts'
-import { archiveStart, compactHour, createHistory, hotStart } from './history.ts'
-import { type Metric, readings, recentPower, skewMs } from './measurements.ts'
-import type { Site } from './site.ts'
+import { openArchive } from './archive'
+import { maxGap } from './batteryEnergy'
+import { archiveStart, compactHour, createHistory, hotStart } from './history'
+import { type Metric, readings, recentPower, skewMs } from './measurements'
+import type { Site } from './site'
 
 const minute = 60_000
 const hour = 60 * minute

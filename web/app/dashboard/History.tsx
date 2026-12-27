@@ -1,6 +1,6 @@
-import type { Bucket, Grid } from '../../model'
-import type { RangeKey } from '../../ranges'
-import type { Thresholds } from '../../thresholds'
+import type { Bucket, Grid } from '../model'
+import type { RangeKey } from '../ranges'
+import type { Thresholds } from '../thresholds'
 
 import { Crosshair } from './Inspection'
 import { Icon } from './icons'

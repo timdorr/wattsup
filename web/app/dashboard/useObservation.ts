@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { isObservationRange, type RangeKey } from '../../ranges'
+import { isObservationRange, type RangeKey } from '../ranges'
 
 import type { Observation } from './selection'
 

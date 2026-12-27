@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import type { Reading } from '../model'
+import type { Reading } from '../app/model'
 
 import { createHistory, integrate } from './history'
 

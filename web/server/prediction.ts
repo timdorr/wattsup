@@ -1,6 +1,6 @@
-import type { BatteryEnergy, BatteryPrediction } from '../model.ts'
+import type { BatteryEnergy, BatteryPrediction } from '../app/model'
 
-import type { Site } from './site.ts'
+import type { Site } from './site'
 
 const minimumCoverage = 0.9
 

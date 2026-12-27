@@ -1,4 +1,4 @@
-import type { Bucket, Values } from '../../model'
+import type { Bucket, Values } from '../model'
 
 import { interpolatedValue } from './geometry'
 import { hasReading, type Traces } from './series'
