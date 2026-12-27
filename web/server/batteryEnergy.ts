@@ -1,6 +1,6 @@
 import type { BatteryEnergy, Reading } from '../app/model'
 
-type Sample = { at: number; watts: number }
+export type Sample = { at: number; watts: number }
 
 // Each block owns only the intervals whose two observations are inside it.
 // Retain the endpoints so adjacent blocks can be joined after compaction.

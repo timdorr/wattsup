@@ -15,17 +15,16 @@ import {
   emptyBatteryBlock,
   maxGap,
   prependBatterySample,
+  type Sample,
 } from './batteryEnergy'
+import { batteryDirection, batteryMode, type BatteryMode } from './batteryMode'
 
 const minimumSessionMs = 30_000
-
-// null means a missing measurement cannot confirm or contradict this mode.
-type SessionFilter = (row: Reading) => boolean | null
 
 interface CachedSession {
   start: number
   end: number
-  accepts: SessionFilter
+  mode: BatteryMode
   deadbandW: number
   energy: BatteryEnergy & { established: boolean; minSoc: number; maxSoc: number }
 }
@@ -348,40 +347,36 @@ export function createHistory(timeZone: string) {
     return energy
   }
 
-  // Matching samples bound the session. Integrate signed battery power
-  // between them using the selected range's decay and each timestamp once.
   function session(
     from: number,
     end: number,
     windowMs: number,
-    accepts: SessionFilter,
-    deadbandW = 0,
+    mode: BatteryMode,
+    deadbandW: number,
   ) {
     const start = Math.max(from, end - windowMs)
     const cached = sessions.get(windowMs)
     if (
       cached?.start === start &&
       cached.end === end &&
-      cached.accepts === accepts &&
+      cached.mode === mode &&
       cached.deadbandW === deadbandW
     ) {
       return cached.energy
     }
 
+    const sign = mode === 'idle' ? 0 : mode === 'discharge' ? 1 : -1
+    const pending: Sample[] = []
     let total = { ...emptyBatteryBlock(end, windowMs), minSoc: Infinity, maxSoc: -Infinity }
-    let latestRun: typeof total | undefined
-    const pending: { at: number; watts: number }[] = []
+    let steady: typeof total | undefined
     let previousAt = Infinity
     let recent = 0
     let matching = 0
 
-    function direction(watts: number) {
-      return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)
-    }
-
     for (let time = floor(end, 1000); time >= floor(start, 1000); time -= 1000) {
       const last = total.first?.at ?? end
       if (last - time >= maxGap + 1000) break
+
       const row = frames.get(time)
       if (!row || row.battery === null || row.at > end) continue
 
@@ -390,59 +385,57 @@ export function createHistory(timeZone: string) {
       if (at >= previousAt) continue
       previousAt = at
 
-      const accepted = accepts(row)
-      if (accepted !== null && end - at <= minimumSessionMs) {
+      const measured =
+        mode === 'idle' && row.soc === null ? 'unknown' : batteryMode(row, deadbandW)
+      if (at >= end - minimumSessionMs && measured !== 'unknown') {
         recent++
-        if (accepted) matching++
+        if (measured === mode) matching++
       }
 
-      if (!accepted) {
-        if (!total.first || !Number.isFinite(row.battery)) continue
-        const sign = direction(row.battery)
-        if (sign !== 0 && sign === direction(total.first.watts)) continue
+      const sample = { at, watts: row.battery }
+      if (measured === mode) {
+        // Include pauses and reversals only between matches within maxGap.
+        for (const point of pending) prependBatterySample(total, point)
+        pending.length = 0
+        prependBatterySample(total, sample)
 
-        // A steady run has replaced cycling once it lasts longer than
-        // the preceding cycle. Keep an isolated spike in the integral.
-        if (sign !== 0 && latestRun && latestRun.coveredMs >= minimumSessionMs) {
-          const cycleMs = total.coveredMs - latestRun.coveredMs
-          if (latestRun.coveredMs > cycleMs) {
-            total = latestRun
-            break
-          }
+        if (row.soc !== null) {
+          total.minSoc = Math.min(total.minSoc, row.soc)
+          total.maxSoc = Math.max(total.maxSoc, row.soc)
         }
-        pending.push({ at, watts: row.battery })
         continue
       }
 
-      // Integrate pauses and reversals only between matches within maxGap.
-      // Only a reversal marks a possible boundary with the preceding run.
-      if (pending.length) {
-        if (!latestRun && pending.some((sample) => direction(sample.watts) !== 0)) {
-          latestRun = { ...total }
-        }
-        for (const sample of pending) prependBatterySample(total, sample)
-        pending.length = 0
+      if (!total.first || !Number.isFinite(row.battery)) continue
+      const direction = batteryDirection(row.battery, deadbandW)
+      if (direction === 0) {
+        pending.push(sample)
+        continue
       }
+      if (direction === sign) continue // Same direction, different charging source.
 
-      if (row.soc !== null) {
-        total.minSoc = Math.min(total.minSoc, row.soc)
-        total.maxSoc = Math.max(total.maxSoc, row.soc)
+      // The first reversal ends the newest steady run. At the next reversal
+      // we can tell whether that run has outlasted the preceding cycle.
+      steady ??= { ...total }
+      const cycle = total.coveredMs - steady.coveredMs
+      if (cycle > 0 && steady.coveredMs >= minimumSessionMs && steady.coveredMs > cycle) {
+        total = steady
+        break
       }
-      prependBatterySample(total, { at, watts: row.battery })
+      pending.push(sample)
     }
 
     const { weightedPowerW, wattHours, coveredMs, minSoc, maxSoc } = total
 
-    // A mode can dominate the sample count while short reversals dominate
-    // energy. Require both net and weighted power to support this direction.
-    const sign = direction(total.last?.watts ?? 0)
+    // Short spikes can dominate energy even if most samples agree on direction.
     const established =
       coveredMs >= minimumSessionMs &&
       matching >= (2 * recent) / 3 &&
-      direction(weightedPowerW) === sign &&
-      direction((wattHours * hour) / coveredMs) === sign
+      batteryDirection(weightedPowerW, deadbandW) === sign &&
+      batteryDirection((wattHours * hour) / coveredMs, deadbandW) === sign
+
     const energy = { weightedPowerW, wattHours, coveredMs, established, minSoc, maxSoc }
-    sessions.set(windowMs, { start, end, accepts, deadbandW, energy })
+    sessions.set(windowMs, { start, end, mode, deadbandW, energy })
     return energy
   }
 

@@ -1,7 +1,6 @@
-import type { BatteryPrediction, ChargingSchedule, GridCharge, Reading } from '../app/model'
+import type { ChargingSchedule } from '../app/model'
 
 const minute = 60_000
-const hour = 60 * minute
 
 type Schedule = Pick<ChargingSchedule, 'startMinute' | 'endMinute'>
 
@@ -62,45 +61,4 @@ export function chargingWindow(timeZone: string) {
     cached = { startMinute, endMinute, from, until, window }
     return window
   }
-}
-
-function topUp(projectedSoc: number, targetSoc: number, capacityKwh: number) {
-  const difference = targetSoc - projectedSoc
-  const requiredChargeKwh = Math.max(0, (capacityKwh * difference) / 100)
-
-  // SOC is reported to the nearest percent. Keep the energy calculation
-  // unrounded while treating a one-point difference as inconclusive.
-  const expected: GridCharge['expected'] =
-    Math.abs(difference) <= 1 ? 'near' : difference > 0 ? 'yes' : 'no'
-  return { expected, requiredChargeKwh }
-}
-
-export function compareWithWindow(
-  prediction: BatteryPrediction,
-  reading: Reading,
-  startsAt: number,
-  capacityKwh: number,
-  targetSoc?: number,
-): BatteryPrediction {
-  const measuredAt = reading.socAt ?? reading.at
-  if (reading.soc === null || startsAt <= measuredAt) return prediction
-
-  let projectedSoc = reading.soc
-  let marginHours = null
-  if (prediction.state === 'discharging') {
-    const { hoursRemaining, targetSoc: reserve } = prediction
-    marginHours = hoursRemaining - (startsAt - measuredAt) / hour
-
-    // The reserve floor limits discharge, but the margin can still be negative.
-    const fractionLeft = marginHours > 0 ? marginHours / hoursRemaining : 0
-    projectedSoc = reserve + (reading.soc - reserve) * fractionLeft
-  } else if (
-    targetSoc === undefined ||
-    !['holding', 'full', 'reserve'].includes(prediction.state)
-  ) {
-    return prediction
-  }
-
-  const charge = targetSoc === undefined ? {} : topUp(projectedSoc, targetSoc, capacityKwh)
-  return { ...prediction, gridCharge: { startsAt, marginHours, projectedSoc, ...charge } }
 }

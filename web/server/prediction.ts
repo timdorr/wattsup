@@ -1,193 +1,152 @@
-import type { BatteryEnergy, BatteryPrediction, Reading, Snapshot } from '../app/model'
+import type {
+  BatteryEnergy,
+  BatteryPrediction,
+  GridCharge,
+  Reading,
+  Snapshot,
+} from '../app/model'
 
-import { batteryMode, type BatteryMode } from './batteryMode'
-import { chargingWindow, compareWithWindow } from './chargingWindow'
+import { batteryMode } from './batteryMode'
+import type { chargingWindow } from './chargingWindow'
 import type { createHistory } from './history'
 import type { Site } from './site'
 
 const hour = 3_600_000
+const unavailable = { state: 'unavailable' } as const
 
-function validSoc(soc: number | null): soc is number {
-  return soc !== null && Number.isFinite(soc) && soc >= 0 && soc <= 100
+type Live = Pick<Snapshot, 'now' | 'reading' | 'grid' | 'staleMs' | 'overnight'> & {
+  windowAt: ReturnType<typeof chargingWindow>
+  session: ReturnType<typeof createHistory>['session']
 }
 
-function hasCoverage(coveredMs: number, windowMs: number) {
-  return coveredMs > 0 && coveredMs <= windowMs && coveredMs >= 0.9 * windowMs
-}
-
-function moving(
+function project(
+  estimate: BatteryPrediction,
+  reading: Reading,
   capacityKwh: number,
-  soc: number,
-  averageW: number,
-  targetSoc: number,
+  startsAt: number,
+  target?: number,
 ): BatteryPrediction {
-  const remainingKwh = (capacityKwh * Math.abs(targetSoc - soc)) / 100
-  const averagePowerKw = averageW / 1000
-  const hoursRemaining = remainingKwh / Math.abs(averagePowerKw)
-  if (!Number.isFinite(hoursRemaining)) return { state: 'unavailable' }
+  const hours = (startsAt - (reading.socAt ?? reading.at)) / hour
+  if (hours <= 0 || reading.soc === null) return estimate
 
-  return {
-    state: averageW < 0 ? 'charging' : 'discharging',
-    averagePowerKw,
-    remainingKwh,
-    hoursRemaining,
-    targetSoc,
+  const charge: GridCharge = { startsAt, projectedSoc: reading.soc, marginHours: null }
+  if (estimate.state === 'discharging') {
+    const usedSoc = (100 * estimate.averagePowerKw * hours) / capacityKwh
+    charge.projectedSoc = Math.max(estimate.targetSoc, reading.soc - usedSoc)
+    charge.marginHours = estimate.hoursRemaining - hours
+  } else if (target === undefined) {
+    return estimate
   }
+
+  if (target !== undefined) {
+    // SOC is reported in whole percentages. Keep the energy unrounded.
+    const difference = target - charge.projectedSoc
+    charge.expected = Math.abs(difference) <= 1 ? 'near' : difference > 0 ? 'yes' : 'no'
+    charge.requiredChargeKwh = Math.max(0, (capacityKwh * difference) / 100)
+  }
+
+  return { ...estimate, gridCharge: charge }
 }
 
 export function predictBattery(
   battery: Site['battery'],
   soc: number | null,
-  { weightedPowerW: averageW, coveredMs }: Pick<BatteryEnergy, 'weightedPowerW' | 'coveredMs'>,
+  energy: Pick<BatteryEnergy, 'weightedPowerW' | 'coveredMs'>,
   windowMs: number,
+  live?: Live,
 ): BatteryPrediction {
-  const { capacityKwh, minimumSoc, maximumSoc, deadbandW } = battery
-  if (!capacityKwh || capacityKwh < 0 || !Number.isFinite(capacityKwh)) {
-    return { state: 'unavailable' }
-  }
-  if (!validSoc(soc) || !hasCoverage(coveredMs, windowMs) || !Number.isFinite(averageW)) {
-    return { state: 'unavailable' }
-  }
-
-  if (soc >= maximumSoc && averageW <= deadbandW) return { state: 'full' }
-  if (soc <= minimumSoc && averageW >= -deadbandW) return { state: 'reserve' }
-  if (Math.abs(averageW) <= deadbandW) return { state: 'holding' }
-
-  return moving(capacityKwh, soc, averageW, averageW < 0 ? maximumSoc : minimumSoc)
-}
-
-type Inputs = Pick<Snapshot, 'now' | 'reading' | 'grid' | 'staleMs' | 'overnight'> & {
-  batteryEnergy: BatteryEnergy
-  windowMs: number
-  soc: number | null
-}
-
-type Session = ReturnType<typeof createHistory>['session']
-
-function chargingEstimate(
-  capacityKwh: number,
-  soc: number,
-  socAt: number,
-  targetSoc: number,
-  rate: ReturnType<Session>,
-  endsAt?: number,
-): BatteryPrediction {
-  if (!rate.established) return { state: 'calculating' }
-
-  const estimate = moving(capacityKwh, soc, rate.weightedPowerW, targetSoc)
-  if (endsAt === undefined || estimate.state !== 'charging') return estimate
-
-  const completionAt = socAt + estimate.hoursRemaining * hour
-  return { ...estimate, overnight: { endsAt, completionAt, late: completionAt > endsAt } }
-}
-
-export function createPredictor(timeZone: string, battery: Site['battery'], session: Session) {
   const { capacityKwh, minimumSoc, maximumSoc, deadbandW, gridCharging } = battery
-  const windowAt = chargingWindow(timeZone)
+  const { coveredMs, weightedPowerW } = energy
 
-  function inMode(mode: BatteryMode) {
-    return (row: Reading) => {
-      const measured = batteryMode(row, deadbandW)
-      if (measured === 'unknown' || (mode === 'idle' && row.soc === null)) return null
-      return measured === mode
+  if (!capacityKwh || capacityKwh < 0 || !Number.isFinite(capacityKwh)) return unavailable
+  if (soc === null || !Number.isFinite(soc) || soc < 0 || soc > 100) return unavailable
+  if (!coveredMs || coveredMs < windowMs * 0.9 || coveredMs > windowMs) return unavailable
+
+  const estimate = (watts: number, limit = maximumSoc): BatteryPrediction => {
+    if (!Number.isFinite(watts)) return unavailable
+    if (soc >= limit && watts <= deadbandW) return { state: 'full' }
+    if (soc <= minimumSoc && watts >= -deadbandW) return { state: 'reserve' }
+    if (Math.abs(watts) <= deadbandW) return { state: 'holding' }
+
+    const charging = watts < 0
+    const targetSoc = charging ? limit : minimumSoc
+    const remainingKwh = (capacityKwh * Math.abs(targetSoc - soc)) / 100
+    const averagePowerKw = watts / 1000
+    const hoursRemaining = remainingKwh / Math.abs(averagePowerKw)
+    if (!Number.isFinite(hoursRemaining)) return unavailable
+
+    return {
+      state: charging ? 'charging' : 'discharging',
+      averagePowerKw,
+      remainingKwh,
+      hoursRemaining,
+      targetSoc,
     }
   }
 
-  const samples = {
-    solar: inMode('solar'),
-    ac: inMode('ac'),
-    mixed: inMode('mixed'),
-    discharge: inMode('discharge'),
-    idle: inMode('idle'),
+  if (!live) return estimate(weightedPowerW)
+  const { reading, now, staleMs, overnight, grid, session, windowAt } = live
+
+  // Static schedules use the rolling estimate, gated by the current direction.
+  if (!overnight && !gridCharging?.tou) {
+    const result = estimate(weightedPowerW)
+    if (!gridCharging || !reading || (reading.battery ?? 0) <= 0) return result
+
+    const window = windowAt(now, {
+      startMinute: gridCharging.startHour * 60,
+      endMinute: gridCharging.endHour * 60,
+    })
+    if (!window || window.active) return result
+    return project(result, reading, capacityKwh, window.startsAt)
   }
 
-  return (input: Inputs): BatteryPrediction | null => {
-    if (!capacityKwh) return null
+  if (!reading || reading.battery === null) return unavailable
+  if (now - (reading.batteryAt ?? reading.at) > staleMs) return unavailable
 
-    const { now, reading, grid, staleMs, overnight, batteryEnergy, windowMs, soc } = input
-
-    // Sites without readback retain their original rolling estimate and
-    // positive-power check for the static charging window.
-    if (!overnight && !gridCharging?.tou) {
-      const normal = predictBattery(battery, soc, batteryEnergy, windowMs)
-      if (!gridCharging || !reading || (reading.battery ?? 0) <= 0) return normal
-
-      const window = windowAt(now, {
-        startMinute: gridCharging.startHour * 60,
-        endMinute: gridCharging.endHour * 60,
-      })
-      return window && !window.active
-        ? compareWithWindow(normal, reading, window.startsAt, capacityKwh)
-        : normal
-    }
-
-    if (
-      !validSoc(soc) ||
-      !reading ||
-      reading.battery === null ||
-      now - (reading.batteryAt ?? reading.at) > staleMs ||
-      !hasCoverage(batteryEnergy.coveredMs, windowMs)
-    ) {
-      return { state: 'unavailable' }
-    }
-
-    // A source or direction change bounds the measured rate for the entire
-    // prediction range, including after the rolling average crosses zero.
-    const mode = batteryMode(reading, deadbandW)
-    const socAt = reading.socAt ?? reading.at
-    if (mode === 'solar') {
-      if (soc >= maximumSoc) return { state: 'full' }
-      const rate = session(0, reading.at, windowMs, samples.solar, deadbandW)
-      return chargingEstimate(capacityKwh, soc, socAt, maximumSoc, rate)
-    }
-
-    const online =
-      grid.state === 'up' &&
-      reading.grid !== null &&
-      now - (reading.gridAt ?? reading.at) <= staleMs
-    const schedule =
-      online && overnight?.state === 'ready' && overnight.expiresAt > now && overnight.permitted
-        ? overnight
-        : null
-    const window = schedule && windowAt(now, schedule)
-
-    if (schedule && window?.active) {
-      if (soc >= schedule.targetSoc) return { state: 'reached' }
-      if (mode === 'idle' || mode === 'discharge') return { state: 'waiting' }
-      if (mode === 'unknown') return { state: 'calculating' }
-
-      // Both pure AC and mixed charging depend on the grid. Neither proves
-      // there will be enough solar power to continue past the AC target.
-      const start = Math.max(window.startsAt, grid.outages.at(-1)?.end ?? 0)
-      const rate = session(start, reading.at, windowMs, samples[mode], deadbandW)
-      return chargingEstimate(capacityKwh, soc, socAt, schedule.targetSoc, rate, window.endsAt)
-    }
-
-    if (mode !== 'idle' && mode !== 'discharge') return { state: 'unavailable' }
-
-    const idle = mode === 'idle'
-    const from = idle ? reading.at - 60_000 : (grid.since ?? 0)
-    const rate = session(from, reading.at, windowMs, samples[mode], deadbandW)
-    if (!rate.established) return { state: 'unavailable' }
-
-    let estimate: BatteryPrediction
-    if (soc <= minimumSoc) estimate = { state: 'reserve' }
-    else if (idle) estimate = { state: soc >= maximumSoc ? 'full' : 'holding' }
-    else estimate = moving(capacityKwh, soc, rate.weightedPowerW, minimumSoc)
-
-    if (!schedule || !window) return estimate
-
-    // Project measured discharge even with PV generation, but wait for
-    // generation to subside before estimating an initial grid top-up.
-    const lowSolar = reading.solar !== null && reading.solar <= deadbandW
-    if (idle && (!lowSolar || rate.maxSoc - rate.minSoc > 1)) return estimate
-
-    return compareWithWindow(
-      estimate,
-      reading,
-      window.startsAt,
-      capacityKwh,
-      lowSolar ? schedule.targetSoc : undefined,
-    )
+  const mode = batteryMode(reading, deadbandW)
+  if (mode === 'solar') {
+    if (soc >= maximumSoc) return { state: 'full' }
+    const rate = session(0, reading.at, windowMs, mode, deadbandW)
+    return rate.established ? estimate(rate.weightedPowerW) : { state: 'calculating' }
   }
+
+  const online =
+    grid.state === 'up' &&
+    reading.grid !== null &&
+    now - (reading.gridAt ?? reading.at) <= staleMs
+  const permitted =
+    online && overnight?.state === 'ready' && overnight.permitted && overnight.expiresAt > now
+  const window = permitted ? windowAt(now, overnight) : null
+
+  if (permitted && window?.active) {
+    if (soc >= overnight.targetSoc) return { state: 'reached' }
+    if (mode === 'idle' || mode === 'discharge') return { state: 'waiting' }
+    if (mode === 'unknown') return { state: 'calculating' }
+
+    const start = Math.max(window.startsAt, grid.outages.at(-1)?.end ?? 0)
+    const rate = session(start, reading.at, windowMs, mode, deadbandW)
+    if (!rate.established) return { state: 'calculating' }
+
+    const result = estimate(rate.weightedPowerW, overnight.targetSoc)
+    if (result.state !== 'charging') return result
+
+    const completionAt = (reading.socAt ?? reading.at) + result.hoursRemaining * hour
+    const { endsAt } = window
+    return { ...result, overnight: { endsAt, completionAt, late: completionAt > endsAt } }
+  }
+
+  if (mode !== 'idle' && mode !== 'discharge') return unavailable
+  const from = mode === 'idle' ? reading.at - 60_000 : (grid.since ?? 0)
+  const rate = session(from, reading.at, windowMs, mode, deadbandW)
+  if (!rate.established) return unavailable
+
+  const result = estimate(rate.weightedPowerW)
+  if (!permitted || !window) return result
+
+  // Net discharge gives a reserve margin even with PV. Estimate the initial
+  // grid charge only when generation has subsided.
+  if (mode === 'idle' && rate.maxSoc - rate.minSoc > 1) return result
+  const lowSolar = reading.solar !== null && reading.solar <= deadbandW
+  const target = lowSolar ? overnight.targetSoc : undefined
+  return project(result, reading, capacityKwh, window.startsAt, target)
 }

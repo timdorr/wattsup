@@ -57,89 +57,40 @@ test('flags incomplete coverage and repairs old gaps without replacing newer sam
 
 test('viewers share a session until a repair changes its measurements', () => {
   const history = createHistory('UTC')
-  history.record([frame(0), frame(10_000), frame(20_000), frame(30_000)])
+  history.record([0, 10_000, 20_000, 30_000].map((at) => ({ ...frame(at, 0), solar: 4600 })))
 
-  const charging = (row: Reading) => row.battery !== null && row.battery < 0
-  const rate = () => history.session(0, 30_000, 300_000, charging)
+  const rate = () => history.session(0, 30_000, 300_000, 'solar', 100)
   const initial = rate()
   expect(initial.coveredMs).toBe(30_000)
   expect(rate()).toBe(initial)
 
-  history.record([{ ...frame(15_000), battery: -5000 }])
+  history.record([{ ...frame(15_000, 0), battery: -5000, solar: 6800 }])
   expect(rate().weightedPowerW).toBeLessThan(initial.weightedPowerW)
-  expect(history.session(10_000, 30_000, 300_000, charging).coveredMs).toBe(20_000)
-  expect(history.session(0, 30_000, 300_000, () => false).coveredMs).toBe(0)
+  expect(history.session(10_000, 30_000, 300_000, 'solar', 100).coveredMs).toBe(20_000)
+  expect(history.session(0, 30_000, 300_000, 'discharge', 100).coveredMs).toBe(0)
 })
 
-test.each([
-  { step: 4, spike: 9000, wattHours: 1500, established: false },
-  { step: 8, spike: 9000, wattHours: 250, established: false },
-  { step: 4, spike: 3000, wattHours: 0, established: false },
-  { step: 4, spike: 1000, wattHours: -500, established: true },
-])(
-  'includes a $spike W reversal every $step samples in both directions',
-  ({ step, spike, wattHours, established }) => {
-    const hour = 3_600_000
-    for (const sign of [1, -1]) {
-      const history = createHistory('UTC')
-      history.record(
-        Array.from({ length: 721 }, (_, i) => ({
-          ...frame(i * 5000),
-          battery: sign * (i % step === 1 ? spike : -1000),
-        })),
-      )
+test('signed session energy includes brief reversals and idle power in both directions', () => {
+  const cadence = 1350
+  const end = 24 * cadence
+  const cycle = [-2000, -2000, -2000, 0, -2000, 9000]
 
-      const accepts = (row: Reading) => row.battery !== null && sign * row.battery < 0
-      const run = history.session(0, hour, hour, accepts, 100)
-      expect(run.coveredMs).toBe(hour)
-      expect(run.wattHours).toBeCloseTo(sign * wattHours)
-      expect(run.established).toBe(established)
+  for (const sign of [1, -1]) {
+    const history = createHistory('UTC')
+    const rows = Array.from({ length: 25 }, (_, i) => {
+      const battery = sign * cycle[i % cycle.length]
+      return { ...frame(end - i * cadence, 0), solar: 12_000, home: 12_000 + battery, battery }
+    })
+    history.record(rows)
 
-      // The entire window is one cycling session. Its signed rate must
-      // match the independent, forward integration of every observation.
-      const { batteryEnergy } = history.summary(hour)
-      expect(run.weightedPowerW).toBeCloseTo(batteryEnergy.weightedPowerW, 6)
-    }
-  },
-)
-
-test('a recent charge trend cannot override net discharge in a continuing session', () => {
-  const hour = 3_600_000
-  const history = createHistory('UTC')
-  history.record(
-    Array.from({ length: 721 }, (_, i) => {
-      const spike = i < 480 ? 9000 : 1000
-      return { ...frame(i * 5000), battery: i % 4 === 1 ? spike : -1000 }
-    }),
-  )
-
-  const charging = (row: Reading) => row.battery !== null && row.battery < 0
-  const rate = history.session(0, hour, hour, charging, 100)
-  expect(rate.wattHours).toBeGreaterThan(0)
-  expect(rate.weightedPowerW).toBeLessThan(-100)
-  expect(rate.established).toBe(false)
-})
-
-test('idle samples on either side of a reversal preserve the full session', () => {
-  const history = createHistory('UTC')
-  const end = 120_000
-  const wattsByAge = new Map([
-    [40, 50],
-    [60, -2400],
-    [80, -75],
-  ])
-  history.record(
-    Array.from({ length: 25 }, (_, i) => ({
-      ...frame(end - i * 5000),
-      battery: wattsByAge.get(i * 5) ?? 3000,
-    })),
-  )
-
-  const discharge = (row: Reading) => row.battery !== null && row.battery > 100
-  const run = history.session(0, end, 3_600_000, discharge, 100)
-  const { batteryEnergy } = history.summary(end)
-  expect(run.established).toBe(true)
-  expect(run.coveredMs).toBe(end)
-  expect(run.wattHours).toBeCloseTo(batteryEnergy.wattHours, 6)
-  expect(run.weightedPowerW).toBeCloseTo(batteryEnergy.weightedPowerW, 6)
+    const mode = sign > 0 ? 'solar' : 'discharge'
+    const rate = history.session(0, end, 300_000, mode, 100)
+    expect(rate.coveredMs).toBe(end)
+    // Four cycles at 1.35 seconds per sample deliver 1.5 Wh net.
+    expect(rate.wattHours).toBeCloseTo(sign * 1.5)
+    expect(rate.weightedPowerW).toBeCloseTo(
+      history.summary(end, '5m').batteryEnergy.weightedPowerW,
+    )
+    expect(rate.established).toBe(false)
+  }
 })

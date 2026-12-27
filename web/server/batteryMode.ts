@@ -2,6 +2,10 @@ import type { Values } from '../app/model'
 
 export type BatteryMode = 'idle' | 'discharge' | 'solar' | 'ac' | 'mixed' | 'unknown'
 
+export function batteryDirection(watts: number, deadbandW: number) {
+  return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)
+}
+
 // Load First supplies the house before the battery. Only the surplus from
 // each source can explain charging. The schedule cannot tell us the source.
 export function batteryMode(
@@ -9,8 +13,9 @@ export function batteryMode(
   deadbandW: number,
 ): BatteryMode {
   if (battery === null || !Number.isFinite(battery)) return 'unknown'
-  if (Math.abs(battery) <= deadbandW) return 'idle'
-  if (battery > deadbandW) return 'discharge'
+  const direction = batteryDirection(battery, deadbandW)
+  if (!direction) return 'idle'
+  if (direction > 0) return 'discharge'
   if (solar === null || home === null || grid === null) return 'unknown'
 
   const charging = -battery

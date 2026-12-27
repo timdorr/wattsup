@@ -3,10 +3,11 @@ import type { EventEmitter } from 'node:events'
 import { powerChannels, type Reading, type Snapshot } from '../app/model'
 import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../app/ranges'
 
+import { chargingWindow } from './chargingWindow'
 import * as events from './events'
 import { createMonitor, defaultWindows } from './incidents'
 import { createSource } from './postgres'
-import { createPredictor } from './prediction'
+import { predictBattery } from './prediction'
 import { readSite, weatherUrl as windy } from './site'
 
 function required(name: string) {
@@ -43,7 +44,7 @@ const monitor = createMonitor({
 })
 
 const source = createSource(site, database, stateDirectory)
-const predict = createPredictor(timeZone, battery, source.session)
+const windowAt = chargingWindow(timeZone)
 
 export const weatherUrl = windy(site.weather)
 export const { observation } = source
@@ -96,14 +97,15 @@ export function snapshot(range: RangeKey = defaultRange): Snapshot {
     overnight && live.reading?.battery === null && batteryFrame
       ? { ...batteryFrame, soc, socAt: live.reading.socAt ?? live.reading.at }
       : live.reading
-  const prediction = predict({
-    ...live,
-    reading: frame,
-    soc,
-    batteryEnergy,
-    windowMs,
-    overnight,
-  })
+  const prediction = battery.capacityKwh
+    ? predictBattery(battery, soc, batteryEnergy, windowMs, {
+        ...live,
+        reading: frame,
+        overnight,
+        windowAt,
+        session: source.session,
+      })
+    : null
 
   return {
     ...live,
