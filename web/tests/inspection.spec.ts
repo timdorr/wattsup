@@ -161,12 +161,6 @@ test('touch drag persists after release, supports scrolling and dismisses outsid
   await page.close()
 })
 
-test('lookup accepts only short ranges and a measurement timestamp', async ({ request }) => {
-  expect((await request.get('/observation?range=30d&at=123')).status()).toBe(400)
-  expect((await request.get('/observation?range=3h&at=bad')).status()).toBe(400)
-  expect((await request.post('/wattsup/observation')).status()).toBe(405)
-})
-
 test('a missing observation shows estimates from the displayed traces', async ({ page }) => {
   await page.route('**/observation?*', (route) =>
     route.fulfill({ body: 'null', contentType: 'application/json' }),

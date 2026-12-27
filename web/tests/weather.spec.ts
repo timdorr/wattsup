@@ -103,7 +103,7 @@ test('without a map, battery level and totals share the right column', async ({
   page,
   feed,
 }, info) => {
-  feed.weatherUrl = undefined
+  feed.reset(false)
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/wattsup')
   await page.evaluate(() => document.fonts.ready)

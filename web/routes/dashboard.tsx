@@ -4,14 +4,11 @@ import { Dashboard } from '../app/dashboard/Dashboard'
 import favicon from '../app/favicon.ico'
 import { useTelemetry } from '../app/useTelemetry'
 import { defaultRange, parseRange, type RangeKey } from '../ranges'
-import { runtime } from '../runtime.server'
+import { snapshot, weatherUrl } from '../server/telemetry.server'
 
 export function loader({ search }: Route.LoaderArgs) {
-  const range = parseRange(search.range)
-  const { snapshot, weatherUrl } = runtime()
-
   return response(
-    { snapshot: snapshot(range), weatherUrl },
+    { snapshot: snapshot(parseRange(search.range)), weatherUrl },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
@@ -19,19 +16,19 @@ export function loader({ search }: Route.LoaderArgs) {
 export default function DashboardRoute({ data }: Route.Props) {
   const telemetry = useTelemetry(data.snapshot)
   const navigate = useNavigate()
-  const navigation = useNavigation()
+  const { destination } = useNavigation()
 
-  const destination = navigation.destination
   const pendingRange = destination
-    ? parseRange(new URL(destination, window.location.href).searchParams.get('range'))
+    ? parseRange(new URL(destination, location.origin).searchParams.get('range'))
     : null
 
   function changeRange(range: RangeKey) {
-    const url = new URL(window.location.href)
+    // Preserve repeated search parameters and the fragment in bookmarked URLs.
+    const url = new URL(location.href)
     if (range === defaultRange) url.searchParams.delete('range')
     else url.searchParams.set('range', range)
 
-    navigate(url.pathname + url.search + url.hash, { scroll: false })
+    navigate(url.href, { scroll: false })
   }
 
   return (

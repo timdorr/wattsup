@@ -36,10 +36,8 @@ export function useObservation(range: RangeKey, target?: number) {
     const controller = new AbortController()
     const { signal } = controller
     const timer = setTimeout(async () => {
-      const url = new URL(window.location.href)
-      url.pathname = url.pathname.replace(/\/?$/, '/observation')
-      url.search = new URLSearchParams({ range, at: String(target) }).toString()
-      url.hash = ''
+      const path = location.pathname.replace(/\/?$/, '/observation')
+      const url = `${path}?range=${range}&at=${target}`
 
       try {
         const response = await fetch(url, { signal, cache: 'no-store' })

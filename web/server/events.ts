@@ -1,121 +1,92 @@
-import type { Snapshot, Update } from '../model.ts'
-import type { RangeKey } from '../ranges.ts'
+import type { Snapshot, Update } from '../model'
+import type { RangeKey } from '../ranges'
 
 const encoder = new TextEncoder()
+const clients = new Map<ReadableStreamDefaultController<Uint8Array>, RangeKey>()
+const previous = new Map<RangeKey, ReturnType<typeof signatures>>()
 
-type Client = ReadableStreamDefaultController<Uint8Array>
+function signatures({ history, dailyPower }: Snapshot) {
+  return {
+    chart: new Map(history.map((bucket) => [bucket.at, JSON.stringify(bucket)])),
+    daily: new Map(dailyPower.map((point) => [point.at, JSON.stringify(point)])),
+  }
+}
 
-function frame(
-  snapshot: Snapshot,
-  reset: boolean,
-  history = snapshot.history,
-  dailyPower = snapshot.dailyPower,
-) {
-  const event: Update = {
-    ...snapshot,
-    first: snapshot.history[0]?.at ?? null,
-    reset,
-    history,
-    dailyPower,
+function frame(snapshot: Snapshot, initial = false) {
+  const { range, history, dailyPower } = snapshot
+  const first = history[0]?.at ?? null
+  const before = previous.get(range)
+  const event: Update = { ...snapshot, reset: true, first }
+
+  // A new viewer always gets a full frame. Don't move the baseline for
+  // existing viewers until we publish the next shared update.
+  if (!initial || !before) {
+    const next = signatures(snapshot)
+    previous.set(range, next)
+
+    // An earlier start means backfill. A new daily series means midnight.
+    const start = before?.chart.keys().next().value
+    const sameDay = before?.daily.keys().next().value === dailyPower[0]?.at
+    if (before && start !== undefined && first !== null && first >= start && sameDay) {
+      event.reset = false
+      event.history = history.filter(({ at }) => before.chart.get(at) !== next.chart.get(at))
+      event.dailyPower = dailyPower.filter(
+        ({ at }) => before.daily.get(at) !== next.daily.get(at),
+      )
+    }
   }
 
   return encoder.encode('data: ' + JSON.stringify(event) + '\n\n')
 }
 
-function signatures(snapshot: Snapshot) {
-  return {
-    chart: new Map(snapshot.history.map((bucket) => [bucket.at, JSON.stringify(bucket)])),
-    daily: new Map(snapshot.dailyPower.map((point) => [point.at, JSON.stringify(point)])),
-  }
-}
+export function publish(snapshot: (range: RangeKey) => Snapshot) {
+  const messages = new Map<RangeKey, Uint8Array>()
 
-function changes(
-  snapshot: Snapshot,
-  before: ReturnType<typeof signatures> | undefined,
-  next: ReturnType<typeof signatures>,
-) {
-  // Backfill can move the visible window backwards on startup. Midnight
-  // replaces yesterday's entire set of daily points.
-  const first = before?.chart.keys().next().value
-  const newDay = before?.daily.keys().next().value !== snapshot.dailyPower[0]?.at
-  if (!before || first === undefined || snapshot.history[0]?.at < first || newDay) {
-    return frame(snapshot, true)
-  }
-
-  const history = snapshot.history.filter(
-    (bucket) => before.chart.get(bucket.at) !== next.chart.get(bucket.at),
-  )
-  const daily = snapshot.dailyPower.filter(
-    (point) => before.daily.get(point.at) !== next.daily.get(point.at),
-  )
-  return frame(snapshot, false, history, daily)
-}
-
-export function createEvents() {
-  const clients = new Map<Client, RangeKey>()
-  const previous = new Map<RangeKey, ReturnType<typeof signatures>>()
-
-  function publish(snapshotFor: (range: RangeKey) => Snapshot) {
-    // Each subscribed range needs at most one diff and one encoded message,
-    // even if many clients are looking at the same chart.
-    const messages = new Map<RangeKey, Uint8Array>()
-
-    for (const [client, range] of clients) {
-      if ((client.desiredSize ?? 0) <= 0) {
-        clients.delete(client)
-        client.close()
-        continue
-      }
-
-      let message = messages.get(range)
-      if (!message) {
-        const snapshot = snapshotFor(range)
-        const before = previous.get(range)
-        const next = signatures(snapshot)
-        previous.set(range, next)
-
-        message = changes(snapshot, before, next)
-        messages.set(range, message)
-      }
-
-      client.enqueue(message)
+  for (const [client, range] of clients) {
+    if ((client.desiredSize ?? 0) <= 0) {
+      clients.delete(client)
+      client.close()
+      continue
     }
+
+    let message = messages.get(range)
+    if (!message) {
+      message = frame(snapshot(range))
+      messages.set(range, message)
+    }
+
+    client.enqueue(message)
+  }
+}
+
+export function subscribe(signal: AbortSignal, initial: Snapshot) {
+  if (clients.size >= 64) return null
+
+  let client: ReadableStreamDefaultController<Uint8Array>
+
+  function disconnect() {
+    signal.removeEventListener('abort', disconnect)
+    if (clients.delete(client) && signal.aborted) client.close()
   }
 
-  function connect(signal: AbortSignal, snapshot: Snapshot): Response {
-    if (clients.size >= 64) return new Response(null, { status: 503 })
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        client = controller
+        clients.set(client, initial.range)
+        client.enqueue(frame(initial, true))
 
-    let disconnect: () => void
-    const body = new ReadableStream<Uint8Array>(
-      {
-        start(controller) {
-          disconnect = () => {
-            if (clients.delete(controller) && signal.aborted) controller.close()
-            signal.removeEventListener('abort', disconnect)
-          }
-
-          if (!previous.has(snapshot.range)) previous.set(snapshot.range, signatures(snapshot))
-          clients.set(controller, snapshot.range)
-          controller.enqueue(frame(snapshot, true))
-
-          if (signal.aborted) disconnect()
-          else signal.addEventListener('abort', disconnect, { once: true })
-        },
-        cancel() {
-          disconnect()
-        },
+        if (signal.aborted) disconnect()
+        else signal.addEventListener('abort', disconnect, { once: true })
       },
-      { highWaterMark: 3 },
-    )
+      cancel: disconnect,
+    },
+    { highWaterMark: 3 },
+  )
+}
 
-    return new Response(body, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-store, no-transform',
-        'X-Accel-Buffering': 'no',
-      },
-    })
-  }
-
-  return { publish, connect }
+export function close() {
+  for (const client of clients.keys()) client.close()
+  clients.clear()
+  previous.clear()
 }

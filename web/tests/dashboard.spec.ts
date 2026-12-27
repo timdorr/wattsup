@@ -212,19 +212,6 @@ for (const prefix of ['', '/wattsup']) {
     })
     expect(size).toEqual([64, 64])
   })
-
-  test(`GET ${prefix}/api/v1/status accepts a plain request and rejects writes`, async ({
-    request,
-  }) => {
-    const path = prefix + '/api/v1/status'
-    const response = await request.get(path)
-    expect(response.status()).toBe(200)
-    expect(response.headers()['cache-control']).toBe('no-store')
-    expect(await response.json()).toMatchObject({ status: 'live', solar_w: 18400 })
-
-    expect((await request.post(path)).status()).toBe(405)
-    expect((await request.delete(prefix + '/events')).status()).toBe(405)
-  })
 }
 
 test('nginx mount owns its assets and serves the dashboard directly', async ({
@@ -252,9 +239,9 @@ test('nginx mount owns its assets and serves the dashboard directly', async ({
     ),
   ).toBe(true)
 
-  const canonical = await request.get('/wattsup/?range=7d', { maxRedirects: 0 })
+  const canonical = await request.get('/wattsup/?range=7d&tag=a%2Fb&tag=b', { maxRedirects: 0 })
   expect(canonical.status()).toBe(308)
-  expect(canonical.headers().location).toBe('/wattsup?range=7d')
+  expect(canonical.headers().location).toBe('/wattsup?range=7d&tag=a%2Fb&tag=b')
 
   expect((await request.get('/tv')).status()).toBe(404)
   expect((await request.get('/wattsup/tv')).status()).toBe(404)

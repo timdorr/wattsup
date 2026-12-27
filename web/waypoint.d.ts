@@ -20,3 +20,27 @@ declare module './routes/dashboard.tsx' {
     export type Action<Name extends keyof Actions> = Actions[Name]
   }
 }
+
+declare module './routes/events.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
+declare module './routes/observation.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
+declare module './routes/redirect.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
+declare module './routes/status.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}

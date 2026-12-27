@@ -198,11 +198,11 @@ importers:
         specifier: ^2.16.0
         version: 2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
-        specifier: 0.10.0
-        version: 0.10.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        specifier: 0.11.0
+        version: 0.11.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint-server':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.11.0
+        version: 0.11.0
       postgres:
         specifier: ^3.4.7
         version: 3.4.11
@@ -223,8 +223,8 @@ importers:
         specifier: 1.66.1
         version: 1.66.1
       '@reduxjs/waypoint-vite':
-        specifier: 0.10.0
-        version: 0.10.0(@oxc-project/types@0.164.0)(@reduxjs/waypoint@0.10.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@vitejs/plugin-rsc@0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0)))(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)(rolldown@1.6.0)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
+        specifier: 0.11.0
+        version: 0.11.0(@oxc-project/types@0.164.0)(@reduxjs/waypoint@0.11.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@vitejs/plugin-rsc@0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0)))(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)(rolldown@1.6.0)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: ^4
         version: 4.3.5(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
@@ -552,28 +552,28 @@ packages:
       react-redux:
         optional: true
 
-  '@reduxjs/waypoint-node@0.10.0':
-    resolution: {integrity: sha512-sU3hbwaaiRahYcOOhSJA7PxolzsjVbi9E0gml1CkdOWmBakyAHN0mlDybj5BT5W4/iDG4e/i7PDXLksOJi6vlQ==}
+  '@reduxjs/waypoint-node@0.11.0':
+    resolution: {integrity: sha512-AJw8fH8lbeZSbpYmafClAbITboW097YWwCBvL1npttfcszByQ/4qR1ojFXckAJdNvX69LJJFAscHCSiLl1KUYw==}
     engines: {node: ^24.20.0 || >=26.0.0}
 
-  '@reduxjs/waypoint-server@0.10.0':
-    resolution: {integrity: sha512-aeKHINVrVkvFq8VxOwFTRNCV5qhGT+9y+HfjWe4lw1gYqJT8Ailulg2fFm4t3tQ1mftPv2Ckj565vtD4A1QCrw==}
+  '@reduxjs/waypoint-server@0.11.0':
+    resolution: {integrity: sha512-ZMtzEsnsioZjHuuRcNEq5LA3OAlmcZyXQd8EWuHFabRVNpFqPuTqbdWjtPS+0wTEIK0Wu3GWkOZztYtIH1ATqw==}
     engines: {node: ^24.20.0 || >=26.0.0}
     hasBin: true
 
-  '@reduxjs/waypoint-vite@0.10.0':
-    resolution: {integrity: sha512-K8Pz+NFeORirjtq8bMMq/lyzqAygGlO/YjJZ+3PpMh+bJuOsUbQyBWVIJ7ETCjSS/Arl1487/20uSNeWDc/2Kg==}
+  '@reduxjs/waypoint-vite@0.11.0':
+    resolution: {integrity: sha512-t8aZyFCX4nvN36ptaAkbCe2p9ExjH0Kr39WiSZ4cgz30vRn9ZjtiT+f2fEa9ydThVDw2Nd7dhsZYK44M0FdMlA==}
     hasBin: true
     peerDependencies:
-      '@reduxjs/waypoint': ~0.10.0
+      '@reduxjs/waypoint': ~0.11.0
       '@vitejs/plugin-rsc': ~0.5.39
       react: ^19.3.1
       react-dom: ^19.3.1
       react-redux: ^9.3.1
       vite: ^8.3.8
 
-  '@reduxjs/waypoint@0.10.0':
-    resolution: {integrity: sha512-AqxUC/WRD+qVxIDPLLK/GwpfhRZPPPHOqfWjdDjT67Y1JvvtTWgUUvW/FlliJ4OKp73/qMzFRjl24HdxBtb+cg==}
+  '@reduxjs/waypoint@0.11.0':
+    resolution: {integrity: sha512-Y+1uUNjzzLhhuU3ghekdTfk4cYOU8cA/zOuIRli2vlGb9gTlVx2T7L3a6OMB4QtADyjM60vsJ4VHOJKIILfQrw==}
     peerDependencies:
       '@reduxjs/toolkit': ^2.16.0
       '@types/react': ^19.0.0
@@ -1543,16 +1543,16 @@ snapshots:
       react: 19.3.1
       react-redux: 9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1)
 
-  '@reduxjs/waypoint-node@0.10.0': {}
+  '@reduxjs/waypoint-node@0.11.0': {}
 
-  '@reduxjs/waypoint-server@0.10.0':
+  '@reduxjs/waypoint-server@0.11.0':
     dependencies:
-      '@reduxjs/waypoint-node': 0.10.0
+      '@reduxjs/waypoint-node': 0.11.0
 
-  '@reduxjs/waypoint-vite@0.10.0(@oxc-project/types@0.164.0)(@reduxjs/waypoint@0.10.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@vitejs/plugin-rsc@0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0)))(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)(rolldown@1.6.0)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))':
+  '@reduxjs/waypoint-vite@0.11.0(@oxc-project/types@0.164.0)(@reduxjs/waypoint@0.11.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@vitejs/plugin-rsc@0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0)))(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)(rolldown@1.6.0)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@reduxjs/waypoint': 0.10.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint': 0.11.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@vitejs/plugin-rsc': 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
       magic-string: 1.5.3
       oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(rolldown@1.6.0)
@@ -1566,7 +1566,7 @@ snapshots:
       - oxc-parser
       - rolldown
 
-  '@reduxjs/waypoint@0.10.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)':
+  '@reduxjs/waypoint@0.11.0(@reduxjs/toolkit@2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)':
     dependencies:
       '@reduxjs/toolkit': 2.17.0(@types/react@19.3.4)(react-redux@9.3.1(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@types/react': 19.3.4

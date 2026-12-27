@@ -4,16 +4,15 @@ import type { Snapshot, Update } from '../model.ts'
 import type { RangeKey } from '../ranges.ts'
 
 import { fixture } from '../tests/fixtures.ts'
-import { createEvents } from './events.ts'
+import * as stream from './events.ts'
 
 test('subscribers share diffs per range and get a reset when history shifts backwards', async () => {
-  const stream = createEvents()
   const short = fixture('normal', '1h')
   const long = fixture('normal', '30d')
   const connection = new AbortController()
 
   function viewer(snapshot: Snapshot) {
-    const reader = stream.connect(connection.signal, snapshot).body!.getReader()
+    const reader = stream.subscribe(connection.signal, snapshot)!.getReader()
 
     return async (): Promise<Update> => {
       const { value } = await reader.read()

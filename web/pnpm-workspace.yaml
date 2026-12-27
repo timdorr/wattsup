@@ -1,3 +1,8 @@
+minimumReleaseAgeExclude:
+  - '@reduxjs/waypoint-node@0.11.0'
+  - '@reduxjs/waypoint-server@0.11.0'
+  - '@reduxjs/waypoint-vite@0.11.0'
+  - '@reduxjs/waypoint@0.11.0'
 permissions:
   '@reduxjs/toolkit':
     skills: false

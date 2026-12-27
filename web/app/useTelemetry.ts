@@ -25,35 +25,27 @@ export function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Sna
 
 export function useTelemetry(initial: Snapshot) {
   const dispatch = useDispatch()
-  const latestSnapshot = useSelector((state: AppState) => state.telemetry)
-  const snapshot = displayedSnapshot(initial, latestSnapshot)
+  const live = useSelector((state: AppState) => state.telemetry)
+  const snapshot = displayedSnapshot(initial, live)
   const [now, setNow] = useState(initial.now)
   const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
-    const events = new URL(window.location.href)
-    events.pathname = events.pathname.replace(/\/?$/, '/events')
-    events.search = '?range=' + initial.range
-    events.hash = ''
+    const events = location.pathname.replace(/\/?$/, '/events')
 
     let stream: EventSource
     let lastEvent = Date.now()
-    let latest: number | null = null
+    let latest = -Infinity
     let offset = initial.now - lastEvent
 
     function connect() {
-      if (stream) {
-        stream.onmessage = null
-        stream.onerror = null
-        stream.close()
-      }
-
-      stream = new EventSource(events)
+      stream?.close()
+      stream = new EventSource(`${events}?range=${initial.range}`)
       stream.onerror = () => setReconnecting(true)
       stream.onmessage = (message) => {
         const event: Update = JSON.parse(message.data)
         if (event.range !== initial.range) return
-        if (event.now < initial.now || (latest !== null && event.now <= latest)) return
+        if (event.now < initial.now || event.now <= latest) return
 
         latest = event.now
         lastEvent = Date.now()
@@ -93,8 +85,6 @@ export function useTelemetry(initial: Snapshot) {
 
     return () => {
       clearInterval(timer)
-      stream.onmessage = null
-      stream.onerror = null
       stream.close()
       window.removeEventListener('online', resume)
       window.removeEventListener('pageshow', resume)
