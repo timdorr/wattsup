@@ -154,7 +154,7 @@ function tick() {
 const timer = setInterval(tick, 1000)
 void poll()
 
-export function stop() {
+function stop() {
   closed = true
   clearInterval(timer)
   events.close()

@@ -3,13 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import postgres from 'postgres'
 
 import { powerChannels, type Bucket, type Reading, type RecentPower } from '../app/model'
-import {
-  defaultRange,
-  predictionRange,
-  rangeOptions,
-  rangeSpec,
-  type RangeKey,
-} from '../app/ranges'
+import { predictionRange, rangeSpec, type RangeKey } from '../app/ranges'
 
 import { openArchive } from './archive'
 import { maxGap } from './batteryEnergy'
@@ -17,9 +11,11 @@ import { archiveStart, compactHour, createHistory, hotStart } from './history'
 import { type Metric, readings, recentPower, skewMs } from './measurements'
 import type { Site } from './site'
 
-const minute = 60_000
-const hour = 60 * minute
+const pageMs = 10 * 60_000
+const hour = 3_600_000
 const liveWindow = 12_000
+
+type Window = { from: number; until: number }
 
 function connect(databaseUrl: string) {
   const options = {
@@ -54,7 +50,7 @@ function connect(databaseUrl: string) {
   }
 }
 
-function reader(databaseUrl: string) {
+function reader(site: Site, databaseUrl: string) {
   let sql = connect(databaseUrl)
 
   async function load(from: number, until: number) {
@@ -78,7 +74,7 @@ function reader(databaseUrl: string) {
 
       if (rows.length > 30000) throw new Error('Telemetry window exceeds row budget')
 
-      return rows
+      return readings(site, rows, from)
     } finally {
       clearTimeout(watchdog)
     }
@@ -89,36 +85,16 @@ function reader(databaseUrl: string) {
 
 export function createSource(site: Site, databaseUrl: string, stateDirectory: string) {
   // A stalled archive read must never reset the live connection.
-  const live = reader(databaseUrl)
-  const history = reader(databaseUrl)
+  const live = reader(site, databaseUrl)
+  const backfill = reader(site, databaseUrl)
   const cache = openArchive(stateDirectory, site, databaseUrl)
-  const source = telemetry(site, live.load, history.load, cache)
-
-  async function close() {
-    source.stop()
-    await Promise.all([live.close(), history.close()])
-  }
-
-  return { poll: source.poll, summary: source.summary, observation: source.observation, close }
-}
-
-type Load = (from: number, until: number) => Promise<Metric[]>
-type Window = { from: number; until: number }
-
-export function telemetry(
-  site: Site,
-  pollLive: Load,
-  load: Load = pollLive,
-  cache?: ReturnType<typeof openArchive>,
-) {
   const history = createHistory(site.timeZone)
-  const startup = { from: 0, until: 0 }
-  const pending = new Set(rangeOptions)
-  let started: number | undefined
+
+  let startup: Window | undefined
+  let repair: Window | undefined
   let newest: number | undefined
   let power: RecentPower = {}
   let cutoff = -Infinity
-  let repair: Window | undefined
   let busy = false
   let stopped = false
 
@@ -129,17 +105,12 @@ export function telemetry(
     power = recentPower(rows, power)
   }
 
-  async function page(start: number, end: number) {
-    const rows = await load(start, end)
-    return readings(site, rows, start)
-  }
-
   async function save(buckets: Bucket[]) {
     const start = buckets[0].at
     if (newest === undefined || newest < start + hour) return
 
     try {
-      await cache?.save(start, buckets)
+      await cache.save(start, buckets)
     } catch {
       // Cache writes do not govern the availability of measurements.
       console.warn('Could not store history cache')
@@ -147,7 +118,7 @@ export function telemetry(
   }
 
   async function olderHour(start: number, refresh: boolean) {
-    const saved = !refresh && (await cache?.read(start))
+    const saved = !refresh && (await cache.read(start))
     if (saved) {
       restorePower(saved)
       history.archive(saved)
@@ -155,9 +126,9 @@ export function telemetry(
     }
 
     const rows: Reading[] = []
-    for (let time = start; time < start + hour; time += 10 * minute) {
+    for (let time = start; time < start + hour; time += pageMs) {
       if (stopped) return
-      rows.push(...(await page(time, time + 10 * minute)))
+      rows.push(...(await backfill.load(time, time + pageMs)))
       await wait(10)
     }
 
@@ -167,25 +138,15 @@ export function telemetry(
     await save(buckets)
   }
 
-  function progress(now: number) {
-    for (const key of pending) {
-      if (startup.until > now - rangeSpec(key).windowMs) continue
-
-      pending.delete(key)
-      if (cache && started !== undefined) {
-        console.info('History ready', key, Math.round(performance.now() - started), 'ms')
-      }
-    }
-  }
-
   // One serial worker fills the shared cache newest-first. A collector
   // catch-up takes priority over older pages. No request can start a query.
-  async function fill(now: number) {
+  async function fill() {
     busy = true
     try {
       while (!stopped) {
         const job = repair ?? startup
-        if (job.until <= job.from) break
+        if (!job || job.until <= job.from) break
+
         const end = job.until
         let start: number
 
@@ -193,8 +154,8 @@ export function telemetry(
           start = Math.floor((end - 1) / hour) * hour
           await olderHour(start, job === repair)
         } else {
-          start = Math.max(job.from, cutoff, end - 10 * minute)
-          const rows = await page(start, end)
+          start = Math.max(job.from, cutoff, end - pageMs)
+          const rows = await backfill.load(start, end)
           restorePower(rows)
           history.record(rows)
           await wait(10)
@@ -202,7 +163,6 @@ export function telemetry(
 
         job.until = start
         if (job === repair && start <= job.from) repair = undefined
-        if (job === startup) progress(now)
       }
     } catch {
       if (!stopped) console.warn('Telemetry history unavailable, will retry')
@@ -213,8 +173,7 @@ export function telemetry(
 
   async function poll(now: number) {
     const start = Math.floor((now - liveWindow) / 1000) * 1000
-    const rows = await pollLive(start, now)
-    const batch = readings(site, rows, start)
+    const batch = await live.load(start, now)
 
     power = recentPower(batch, power)
     history.record(batch)
@@ -226,14 +185,12 @@ export function telemetry(
         for (const buckets of expired) void save(buckets)
       }
 
-      void cache?.trim(now).catch(() => console.warn('Could not prune history cache'))
+      void cache.trim(now).catch(() => console.warn('Could not prune history cache'))
     }
 
     const latest = batch.at(-1)
-    if (started === undefined) {
-      started = performance.now()
-      startup.from = archiveStart(now)
-      startup.until = start + liveWindow
+    if (!startup) {
+      startup = { from: archiveStart(now), until: start + liveWindow }
     } else if (latest && (newest === undefined || latest.at - newest > liveWindow)) {
       const from = (newest ?? startup.until) - maxGap
 
@@ -245,7 +202,7 @@ export function telemetry(
       }
     }
 
-    if (!busy && (repair || startup.until > startup.from)) void fill(now)
+    if (!busy && (repair || startup.until > startup.from)) void fill()
     if (!latest || (newest !== undefined && latest.at <= newest)) return []
 
     // A flush can contain a brief return to nonzero watts between two
@@ -258,28 +215,22 @@ export function telemetry(
     return batch.filter((row) => row.at > previous)
   }
 
-  function summary(now: number, key: RangeKey = defaultRange) {
-    function loading(range: RangeKey) {
-      return (
-        pending.has(range) ||
-        (repair !== undefined && repair.until > now - rangeSpec(range).windowMs)
-      )
-    }
+  function summary(now: number, key: RangeKey) {
+    // Both jobs advance backwards. A window is ready once both have passed its start.
+    const pendingUntil = Math.max(startup?.until ?? Infinity, repair?.until ?? -Infinity)
 
     return {
       ...history.summary(now, key),
       recentPower: power,
-      historyLoading: loading(key),
-      predictionLoading: loading(predictionRange(key)),
+      historyLoading: pendingUntil > now - rangeSpec(key).windowMs,
+      predictionLoading: pendingUntil > now - rangeSpec(predictionRange(key)).windowMs,
     }
   }
 
-  return {
-    poll,
-    summary,
-    observation: history.observation,
-    stop() {
-      stopped = true
-    },
+  async function close() {
+    stopped = true
+    await Promise.all([live.close(), backfill.close()])
   }
+
+  return { poll, summary, observation: history.observation, close }
 }

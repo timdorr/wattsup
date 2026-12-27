@@ -100,41 +100,28 @@ export function integrate(rows: Reading[], start: number, end: number): Today {
 // The sparkline is a mean of measured power, independent of the integral.
 // Zero belongs in the mean. Unobserved periods stay blank.
 function dailyPoint(rows: Reading[], from: number, until: number): PowerPoint {
-  let solar = 0
-  let home = 0
-  let imported = 0
-  let exported = 0
+  function mean(field: 'solar' | 'home' | 'grid', sign = 1) {
+    let sum = 0
+    let count = 0
 
-  let solarCount = 0
-  let homeCount = 0
-  let gridCount = 0
+    for (const row of rows) {
+      const watts = row[field]
+      if (watts === null || row.at < from || row.at >= until) continue
 
-  for (const row of rows) {
-    if (row.at < from || row.at >= until) continue
-
-    if (row.solar !== null) {
-      solar += row.solar
-      solarCount++
+      // Split import and export before averaging. Both use all measured grid samples.
+      sum += field === 'grid' ? Math.max(0, sign * watts) : watts
+      count++
     }
 
-    if (row.home !== null) {
-      home += row.home
-      homeCount++
-    }
-
-    if (row.grid !== null) {
-      imported += Math.max(0, row.grid)
-      exported += Math.max(0, -row.grid)
-      gridCount++
-    }
+    return count ? Math.round(sum / count) : null
   }
 
   return {
     at: from,
-    solar: solarCount ? Math.round(solar / solarCount) : null,
-    home: homeCount ? Math.round(home / homeCount) : null,
-    imported: gridCount ? Math.round(imported / gridCount) : null,
-    exported: gridCount ? Math.round(exported / gridCount) : null,
+    solar: mean('solar'),
+    home: mean('home'),
+    imported: mean('grid'),
+    exported: mean('grid', -1),
   }
 }
 

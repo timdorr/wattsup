@@ -44,22 +44,27 @@ function contributions(site: Site) {
   }
 }
 
-type Groups = ReturnType<typeof contributions>
+const channels = [...powerChannels, 'soc'] as const
 
 function aggregate(
-  groups: Groups,
+  groups: ReturnType<typeof contributions>,
   latest: Map<string, Metric>,
   cutoff: number,
 ): Reading | null {
-  let at = -Infinity
-  let solarAt: number | null = null
-  let homeAt: number | null = null
-  let batteryAt: number | null = null
-  let gridAt: number | null = null
-  let socAt: number | null = null
+  const frame: Reading = {
+    at: -Infinity,
+    solar: null,
+    home: null,
+    battery: null,
+    grid: null,
+    soc: null,
+  }
   let hasPowerInput = false
 
-  function total(name: keyof Groups) {
+  for (const name of channels) {
+    const timestamp = `${name}At` as const
+    frame[timestamp] = null
+    let oldest = Infinity
     let sum = 0
     let measured = -Infinity
     let complete = true
@@ -84,50 +89,22 @@ function aggregate(
       }
 
       // An aggregate percentage is only as fresh as its oldest bank.
-      if (name === 'soc') socAt = Math.min(socAt ?? Infinity, newest.time.getTime())
+      if (name === 'soc') oldest = Math.min(oldest, newest.time.getTime())
       else hasPowerInput = true
 
       sum += newest.value * factor
       measured = Math.max(measured, newest.time.getTime())
     }
 
-    if (!complete) return null
+    if (!complete) continue
 
-    // A later update on one channel must not refresh another channel's
-    // display lifetime or advance a grid confirmation.
-    if (name === 'solar') solarAt = measured
-    if (name === 'home') homeAt = measured
-    if (name === 'battery') batteryAt = measured
-    if (name === 'grid') gridAt = measured
-    at = Math.max(at, measured)
-
-    // Keep the exact signed grid total for outage detection. Even a
-    // fraction of a watt breaks a zero run. The API rounds for display.
-    if (name === 'soc' || name === 'battery' || name === 'grid') return sum
-    return Math.round(sum)
+    // Keep the exact signed grid total. Even fractional watts break a zero run.
+    frame[name] = name === 'solar' || name === 'home' ? Math.round(sum) : sum
+    frame[timestamp] = name === 'soc' ? oldest : measured
+    frame.at = Math.max(frame.at, measured)
   }
 
-  const solar = total('solar')
-  const home = total('home')
-  const battery = total('battery')
-  const grid = total('grid')
-  const soc = total('soc')
-
-  if (!hasPowerInput || !Number.isFinite(at)) return null
-
-  return {
-    at,
-    solar,
-    home,
-    battery,
-    grid,
-    solarAt,
-    homeAt,
-    batteryAt,
-    gridAt,
-    soc,
-    socAt: soc === null ? null : socAt,
-  }
+  return hasPowerInput && Number.isFinite(frame.at) ? frame : null
 }
 
 // Rows must be ordered by measurement time, including the skew window before

@@ -12,37 +12,25 @@ export interface Outbox {
 
 type Result = 'sent' | 'rejected' | { retryAfterMs: number }
 
-interface Notifier {
-  send(text: string, signal: AbortSignal): Promise<Result>
-}
+async function send(webhook: string, text: string, signal: AbortSignal): Promise<Result> {
+  const response = await fetch(webhook, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+    redirect: 'error',
+    signal,
+  })
 
-function slack(webhook: string): Notifier {
-  if (!/^https:\/\/hooks\.slack\.com\/services\/[\w-]+\/[\w-]+\/[\w-]+$/.test(webhook)) {
-    throw new Error('Invalid Slack webhook')
+  await response.body?.cancel()
+  if (response.ok) return 'sent'
+
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get('Retry-After'))
+    return { retryAfterMs: Number.isFinite(seconds) ? Math.max(1, seconds) * 1000 : 1000 }
   }
 
-  return {
-    async send(text, signal) {
-      const response = await fetch(webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-        redirect: 'error',
-        signal,
-      })
-
-      await response.body?.cancel()
-      if (response.ok) return 'sent'
-
-      if (response.status === 429) {
-        const seconds = Number(response.headers.get('Retry-After'))
-        return { retryAfterMs: Number.isFinite(seconds) ? Math.max(1, seconds) * 1000 : 1000 }
-      }
-
-      if (response.status >= 500 || response.status === 408) return { retryAfterMs: 0 }
-      return 'rejected'
-    },
-  }
+  if (response.status >= 500 || response.status === 408) return { retryAfterMs: 0 }
+  return 'rejected'
 }
 
 const retryDelays = [1_000, 4_000, 16_000, 60_000, 300_000]
@@ -50,22 +38,28 @@ const retryDelays = [1_000, 4_000, 16_000, 60_000, 300_000]
 export function createDelivery(
   outbox: Outbox,
   save: () => void,
-  webhook?: string,
-  isCurrent: (kind: Message['kind']) => boolean = () => true,
+  webhook: string | undefined,
+  isCurrent: (kind: Message['kind']) => boolean,
 ) {
-  const notifier = webhook ? slack(webhook) : null
+  if (
+    webhook &&
+    !/^https:\/\/hooks\.slack\.com\/services\/[\w-]+\/[\w-]+\/[\w-]+$/.test(webhook)
+  ) {
+    throw new Error('Invalid Slack webhook')
+  }
+
   let timer: NodeJS.Timeout | undefined
   let active: AbortController | undefined
   let closed = false
 
   // A dry run must never leave work for a later live deployment.
-  if (!notifier && outbox.pending.length) {
+  if (!webhook && outbox.pending.length) {
     outbox.pending = []
     save()
   }
 
   function enqueue(kind: Message['kind'], text: string) {
-    if (!notifier) {
+    if (!webhook) {
       console.info('Dry run:', text)
       return
     }
@@ -75,8 +69,8 @@ export function createDelivery(
     outbox.pending.push({ kind, text, failures: 0, readyAt: 0 })
   }
 
-  function flush() {
-    if (closed || active || !notifier) return
+  async function flush() {
+    if (closed || active || !webhook) return
     clearTimeout(timer)
 
     const [message] = outbox.pending
@@ -90,19 +84,11 @@ export function createDelivery(
       return
     }
 
-    void deliver(notifier, message)
-  }
+    active = new AbortController()
+    const signal = AbortSignal.any([active.signal, AbortSignal.timeout(5000)])
 
-  async function deliver(destination: Notifier, message: Message) {
-    const controller = new AbortController()
-    active = controller
-
-    const timeout = setTimeout(() => controller.abort(), 5_000)
-    // Transport errors may contain the webhook URL. Never log them.
-    const result = await destination
-      .send(message.text, controller.signal)
-      .catch(() => ({ retryAfterMs: 0 }))
-    clearTimeout(timeout)
+    // Transport errors may include the webhook URL. Never log them.
+    const result = await send(webhook, message.text, signal).catch(() => ({ retryAfterMs: 0 }))
     active = undefined
     if (closed) return
 
@@ -112,17 +98,17 @@ export function createDelivery(
     }
 
     // The incident may have changed while the request was in flight.
-    const delay = retryDelays[message.failures]
-    if (retry && delay !== undefined) {
+    const retryDelay = retryDelays[message.failures]
+    if (retry && retryDelay !== undefined) {
       message.failures++
-      message.readyAt = Date.now() + delay
+      message.readyAt = Date.now() + retryDelay
     } else {
       outbox.pending = outbox.pending.filter((item) => item !== message)
       if (result !== 'sent') console.warn('Notification failed', message.kind)
     }
 
     save()
-    flush()
+    void flush()
   }
 
   function close() {
