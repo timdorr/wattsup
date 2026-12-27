@@ -84,6 +84,29 @@ test.each([
   expect(settings.current(180097)).toEqual({ state: 'stale' })
 })
 
+test('a single configured inverter is authoritative on each fresh valid readback', () => {
+  const settings = createOvernight({ ...tou, devices: [3] })
+  settings.observe(sample(100), 100)
+  expect(settings.current(100)).toMatchObject({ state: 'ready', targetSoc: 85 })
+
+  settings.observe([sample(200, [3], 95)[2], ...sample(200, [1, 2, 4])], 200)
+  expect(settings.current(200)).toMatchObject({ state: 'ready', targetSoc: 95 })
+  settings.observe(sample(150, [3]), 300)
+  expect(settings.current(300)).toMatchObject({ state: 'ready', targetSoc: 95 })
+
+  settings.observe(sample(400, [3], 101), 400)
+  expect(settings.current(400).state).toBe('unavailable')
+  settings.observe(sample(500, [3], 90, 2), 500)
+  expect(settings.current(500)).toMatchObject({
+    state: 'ready',
+    targetSoc: 90,
+    permitted: false,
+  })
+
+  settings.observe(sample(180500, [1, 2, 4]), 180500)
+  expect(settings.current(180500).state).toBe('stale')
+})
+
 test('a complete majority may omit any inverter, but a partial dissent still matters', () => {
   const settings = createOvernight(tou)
   settings.observe(sample(10, [2, 3]), 10)

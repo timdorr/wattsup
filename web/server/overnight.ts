@@ -86,9 +86,9 @@ export function createOvernight(mapping: Tou) {
     // Age the whole schedule by the oldest word required for a quorum.
     const observedAt = complete.sort((a, b) => b - a)[majority - 1]
 
-    // On changes, wait for a second independent collection. Re-reading the
-    // same rows, or replaying a late flush, cannot confirm a new setting.
-    if ((accepted || conflict) && !matches(accepted, schedule)) {
+    // A single configured device is authoritative. For parallel readbacks,
+    // confirm changes with a second independent collection.
+    if (devices.size > 1 && (accepted || conflict) && !matches(accepted, schedule)) {
       if (!pending || !matches(pending.schedule, schedule)) {
         pending = { schedule, through: newest }
       }
