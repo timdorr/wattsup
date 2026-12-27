@@ -5,9 +5,9 @@ interface Props {
   centered?: boolean
   label: string
   children: ReactNode
-  rows: string[][]
+  rows: Array<readonly [string, string] | false | null | undefined>
   note?: string
-  className?: string
+  className: string
 }
 
 // A phone may have been scrolled until the heading is just above the fold.
@@ -15,15 +15,8 @@ function reveal(tooltip: HTMLDivElement | null) {
   tooltip?.scrollIntoView({ block: 'nearest' })
 }
 
-export function BatteryDetails({
-  sidebar,
-  centered,
-  label,
-  children,
-  rows,
-  note,
-  className,
-}: Props) {
+export function BatteryDetails(props: Props) {
+  const { sidebar, centered, label, children, rows, note, className } = props
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -89,12 +82,15 @@ export function BatteryDetails({
             ${position}`}
         >
           <dl className="grid gap-12">
-            {rows.map(([name, value]) => (
-              <div key={name} className="flex justify-between gap-16">
-                <dt>{name}</dt>
-                <dd className="shrink-0 font-bold text-ink">{value}</dd>
-              </div>
-            ))}
+            {rows.map(
+              (row) =>
+                row && (
+                  <div key={row[0]} className="flex justify-between gap-16">
+                    <dt>{row[0]}</dt>
+                    <dd className="shrink-0 font-bold text-ink">{row[1]}</dd>
+                  </div>
+                ),
+            )}
           </dl>
 
           {note && <p className="mt-16 leading-snug text-muted">{note}</p>}

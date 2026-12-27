@@ -15,6 +15,8 @@ const messages = {
   unavailable: '',
 }
 
+const answers = { yes: 'Yes', no: 'No', near: 'Near target' }
+
 interface Props {
   sidebar: boolean
   now: number
@@ -40,6 +42,12 @@ function duration(hours: number, compact = false) {
   return `${Math.floor(rounded / 24)}d ${rounded % 24}h`
 }
 
+function destination(prediction: Extract<BatteryPrediction, { hoursRemaining: number }>) {
+  if (prediction.overnight) return 'target'
+  if (prediction.state === 'charging' && prediction.targetSoc === 100) return 'full'
+  return prediction.targetSoc + '%'
+}
+
 function windowEstimate(
   { startsAt, marginHours, projectedSoc }: GridCharge,
   clock: Intl.DateTimeFormat,
@@ -47,145 +55,92 @@ function windowEstimate(
   const time = clock.format(startsAt).replace(':00', '')
   const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
   const level = Math.round(projectedSoc) + '%'
-  const enough = marginHours === null || marginHours >= 0
-  const margin = marginHours === null ? null : duration(Math.abs(marginHours))
-  let label = `${level} at ${shortTime}`
-  let description = `${level} at ${time}.`
+  const label = `${level} at ${shortTime}`
+  const description = `${level} at ${time}.`
 
-  if (marginHours !== null) {
-    label += ` (${duration(Math.abs(marginHours), true)} ${enough ? 'left' : 'short'})`
-    description += ` ${margin} ${enough ? 'left above reserve' : 'short of grid charging'}.`
-  }
+  if (marginHours === null) return { time, level, label, description, color: 'text-label' }
 
-  return { time, level, margin, enough, description, label }
+  const enough = marginHours >= 0
+  const hours = Math.abs(marginHours)
+  const margin = duration(hours)
+  return {
+    time,
+    level,
+    label: `${label} (${duration(hours, true)} ${enough ? 'left' : 'short'})`,
+    description: `${description} ${margin} ${enough ? 'left above reserve' : 'short of grid charging'}.`,
+    color: enough ? 'text-reading-green' : 'text-outage',
+    icon: enough ? 'check' : 'warning',
+    margin: [`${enough ? 'Runtime' : 'Shortfall'} at ${time}`, margin],
+  } as const
 }
 
-type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
-
-interface Estimate {
-  label: string
-  rows: string[][]
-  note?: string
-}
-
-function movingEstimate(prediction: Moving, { soc, range, clock, sidebar }: Props) {
-  const rows: string[][] = []
-  let note: string | undefined
-  const charging = prediction.state === 'charging'
-  const session = prediction.overnight
-  const destination =
-    charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
-  const target = session ? 'target' : destination
-  const remaining = duration(prediction.hoursRemaining)
-  const compact = sidebar && prediction.gridCharge
-  const label = `${compact ? duration(prediction.hoursRemaining, true) : remaining} to ${target}`
-
-  rows.push([
-    session
-      ? 'Average charging power'
-      : `Average ${charging ? 'charge' : 'discharge'} (${range})`,
-    Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW',
-  ])
-
-  if (session && soc !== null) {
-    rows.push(
-      ['Current SOC', Math.round(soc) + '%'],
-      ['Overnight target', prediction.targetSoc + '%'],
-    )
-  }
-
-  rows.push(
-    [
-      charging ? `Energy until ${target}` : 'Available above reserve',
-      prediction.remainingKwh.toFixed(1) + ' kWh',
-    ],
-    ['Estimated time remaining', remaining],
-  )
-
-  if (session) {
-    rows.push(['Estimated completion', clock.format(session.completionAt)])
-    if (session.late) {
-      note = `At this rate, the battery will fall short when the window closes at ${clock.format(session.endsAt)}.`
-    }
-  }
-
-  return { label, rows, note }
-}
-
-function estimate(props: Props) {
-  const { prediction, clock, now, overnight } = props
-  const { gridCharge } = prediction
+export function Prediction({ prediction, sidebar, overnight, now, clock, range, soc }: Props) {
+  const { state, gridCharge } = prediction
   const comparison =
     gridCharge && gridCharge.startsAt > now ? windowEstimate(gridCharge, clock) : null
-  const details: Estimate =
-    'hoursRemaining' in prediction
-      ? movingEstimate(prediction, props)
-      : { label: messages[prediction.state], rows: [] }
-  const { rows } = details
-
-  if (comparison && gridCharge) {
-    const { time, level, margin, enough } = comparison
-    rows.push([`Projected SOC at ${time}`, level])
-
-    if (margin) rows.push([`${enough ? 'Runtime' : 'Shortfall'} at ${time}`, margin])
-
-    const { expected, requiredChargeKwh } = gridCharge
-    if (overnight?.state === 'ready' && expected && requiredChargeKwh !== undefined) {
-      const answer = { yes: 'Yes', no: 'No', near: 'Near target' }
-      rows.push(
-        ['Overnight target', overnight.targetSoc + '%'],
-        ['Grid charge expected', answer[expected]],
-        ['Expected battery charge', requiredChargeKwh.toFixed(1) + ' kWh'],
-      )
-      details.note =
-        'Assumes the current schedule and power trend continue. Grid imports may be higher due to household use and conversion losses.'
-    }
-  }
-
-  if (
-    overnight?.state === 'ready' &&
-    (comparison || ('overnight' in prediction && prediction.overnight))
-  ) {
-    rows.push(['Charging window', chargingHours(overnight)])
-  }
-
-  return { ...details, comparison }
-}
-
-export function Prediction(props: Props) {
-  const { prediction, sidebar } = props
-  const { label, rows, comparison, note } = estimate(props)
-  const { state } = prediction
   const size = sidebar && comparison ? 'text-badge narrow:text-caption' : 'text-caption'
   const style = `flex h-42 items-center narrow:h-88 max-[380px]:text-scale ${size}`
 
-  if (!rows.length) {
+  const moving = 'hoursRemaining' in prediction
+  if (!moving && !comparison) {
     const reached = state === 'reached'
     return (
       <div className={`${style} gap-8 ${reached ? 'text-battery' : 'text-muted'}`}>
         {reached && <Icon name="check" className="size-24 narrow:size-32" />}
-        {label}
+        {messages[prediction.state]}
       </div>
     )
   }
 
   const charging = state === 'charging'
-  const comparisonStyle = !comparison?.margin
-    ? 'text-label'
-    : comparison.enough
-      ? 'text-reading-green'
-      : 'text-outage'
+  const session = moving && prediction.overnight
+  const target = moving && destination(prediction)
+  const label = moving
+    ? `${duration(prediction.hoursRemaining, sidebar && !!gridCharge)} to ${target}`
+    : messages[prediction.state]
   const description = comparison ? `${label}. ${comparison.description}` : label
+
+  const power = session
+    ? 'Average charging power'
+    : `Average ${charging ? 'charge' : 'discharge'} (${range})`
+  const energy = charging ? `Energy until ${target}` : 'Available above reserve'
+
+  const schedule = overnight?.state === 'ready' ? overnight : null
+  const { expected, requiredChargeKwh } = gridCharge ?? {}
+  const charge = comparison && schedule && expected && requiredChargeKwh !== undefined
+
+  let note: string | undefined
+  if (session && session.late) {
+    note = `At this rate, the battery will fall short when the window closes at ${clock.format(session.endsAt)}.`
+  }
+  if (charge) {
+    note =
+      'Assumes the current schedule and power trend continue. Grid imports may be higher due to household use and conversion losses.'
+  }
 
   return (
     <BatteryDetails
       sidebar={sidebar}
       label={description}
-      rows={rows}
+      rows={[
+        moving && [power, Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW'],
+        session && soc !== null && ['Current SOC', Math.round(soc) + '%'],
+        session && soc !== null && ['Overnight target', prediction.targetSoc + '%'],
+        moving && [energy, prediction.remainingKwh.toFixed(1) + ' kWh'],
+        moving && ['Estimated time remaining', duration(prediction.hoursRemaining)],
+        session && ['Estimated completion', clock.format(session.completionAt)],
+
+        comparison && [`Projected SOC at ${comparison.time}`, comparison.level],
+        comparison?.margin,
+        charge && ['Overnight target', schedule.targetSoc + '%'],
+        charge && ['Grid charge expected', answers[expected]],
+        charge && ['Expected battery charge', requiredChargeKwh.toFixed(1) + ' kWh'],
+        (session || comparison) && schedule && ['Charging window', chargingHours(schedule)],
+      ]}
       note={note}
       className={style}
     >
-      {'hoursRemaining' in prediction ? (
+      {moving ? (
         <span
           className={`flex items-center gap-8 font-semibold ${charging ? 'text-battery' : 'text-warning'}`}
         >
@@ -200,12 +155,9 @@ export function Prediction(props: Props) {
         <>
           <span className="text-muted">·</span>
 
-          <span className={`flex items-center gap-8 font-semibold ${comparisonStyle}`}>
-            {comparison.margin && (
-              <Icon
-                name={comparison.enough ? 'check' : 'warning'}
-                className="size-24 narrow:size-32"
-              />
+          <span className={`flex items-center gap-8 font-semibold ${comparison.color}`}>
+            {comparison.icon && (
+              <Icon name={comparison.icon} className="size-24 narrow:size-32" />
             )}
             {comparison.label}
           </span>

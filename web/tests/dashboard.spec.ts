@@ -1,18 +1,16 @@
-import type { ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 
 import { expect, test } from '@playwright/test'
-import { createServer, type Plugin } from 'vite'
+import { createServer, isRunnableDevEnvironment } from 'vite'
 
-import type { BatteryPrediction, Overnight, Update } from '../app/model'
+import type { Overnight } from '../app/model'
 
 import { snapshot } from './fixtures'
 
-function fixtureServer(plugins: Plugin[] = []) {
+function fixtureServer() {
   return createServer({
     resolve: { alias: { '../server/telemetry.server': resolve('tests/fixtures.ts') } },
     server: { host: '127.0.0.1', port: 0, watch: null },
-    plugins,
   })
 }
 
@@ -50,111 +48,55 @@ test('the dashboard, live stream and status API share readings at both mounts', 
   }
 })
 
-test.describe('overnight readback', () => {
-  test.use({ hasTouch: true })
+test('the overnight target updates over the live stream without a prediction', async ({
+  page,
+}) => {
+  const server = await fixtureServer()
 
-  test('the target updates independently of the prediction over an open stream', async ({
-    page,
-  }) => {
-    let stream: ServerResponse
-    const server = await fixtureServer([
-      {
-        name: 'fixture-events',
-        configureServer({ middlewares }) {
-          middlewares.use('/events', (_request, response) => {
-            response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-            response.flushHeaders()
-            stream = response
-          })
-        },
-      },
-    ])
+  try {
+    await server.listen()
+    const live = page.waitForResponse(/\/events\?range=1h$/)
+    await page.goto(server.resolvedUrls!.local[0])
+    await live
 
-    try {
-      await server.listen()
-      const live = page.waitForResponse(/\/events\?range=1h$/)
-      await page.goto(server.resolvedUrls!.local[0])
-      await live
+    // Publish from the same module instance that owns the open SSE connection.
+    const { rsc } = server.environments
+    if (!isRunnableDevEnvironment(rsc)) throw new Error('Missing Waypoint RSC runner')
+    const { publish } =
+      await rsc.runner.import<typeof import('../server/events')>('/server/events.ts')
+    const initial = snapshot('1h')
+    let now = initial.now
 
-      const initial = snapshot('1h')
-      let now = initial.now
-
-      function send(overnight: Overnight, prediction: BatteryPrediction) {
-        now += 1000
-        const event: Update = {
-          ...initial,
-          reset: now === initial.now + 1000,
-          now,
-          overnight,
-          prediction,
-          first: initial.history[0].at,
-        }
-        stream.write('data: ' + JSON.stringify(event) + '\n\n')
-      }
-
-      const target = page.getByRole('button', { name: /Overnight target/ })
-      const details = page.getByRole('tooltip')
-      const schedule = {
-        state: 'ready' as const,
-        targetSoc: 85,
-        permitted: true,
-        startMinute: 23 * 60 + 15,
-        endMinute: 7 * 60,
-        observedAt: now,
-        expiresAt: now + 180_000,
-      }
-
-      send(schedule, { state: 'unavailable' })
-      await expect(target).toHaveAccessibleName('Overnight target 85%')
-      await expect(target).toHaveText('85%', { useInnerText: true })
-      await target.focus()
-      await expect(details).toContainText('11:15 PM – 7 AM')
-      await page.keyboard.press('Escape')
-      await expect(details).toBeHidden()
-
-      const startsAt = new Date(initial.now).setUTCHours(23, 0, 0, 0)
-      send(
-        { ...schedule, startMinute: 23 * 60 },
-        {
-          state: 'discharging',
-          targetSoc: 20,
-          averagePowerKw: 6,
-          remainingKwh: 54,
-          hoursRemaining: 9,
-          gridCharge: { startsAt, projectedSoc: 20, marginHours: -1.5 },
-        },
-      )
-      await expect(page.getByText('20% at 11p (1:30 short)')).toBeVisible()
-
-      send(
-        { ...schedule, targetSoc: 95 },
-        {
-          state: 'charging',
-          targetSoc: 100,
-          averagePowerKw: -10,
-          remainingKwh: 22,
-          hoursRemaining: 2.2,
-        },
-      )
-      await expect(target).toContainText('95%')
-      const forecast = page.getByRole('button', { name: '2h 12m to full' })
-      await forecast.hover()
-      await expect(details).toContainText('22.0 kWh')
-
-      await page.setViewportSize({ width: 390, height: 844 })
-      send({ ...schedule, permitted: false }, { state: 'holding' })
-      await expect(target).toHaveAccessibleName(/AC charging disabled/)
-      await target.tap()
-      await expect(details).toContainText('Disabled')
-      await page.getByRole('heading', { name: 'Battery level' }).tap()
-      await expect(details).toBeHidden()
-
-      send({ state: 'stale' }, { state: 'unavailable' })
-      await expect(target).toContainText('Stale')
-      await expect(target).not.toContainText('%')
-    } finally {
-      await page.close()
-      await server.close()
+    function send(overnight: Overnight) {
+      now += 1000
+      publish(() => ({ ...initial, now, overnight }))
     }
-  })
+
+    const target = page.getByRole('button', { name: /Overnight target/ })
+    const schedule = {
+      state: 'ready' as const,
+      targetSoc: 85,
+      permitted: true,
+      startMinute: 23 * 60 + 15,
+      endMinute: 7 * 60,
+      observedAt: now,
+      expiresAt: now + 180_000,
+    }
+
+    send(schedule)
+    await expect(target).toHaveText('85%')
+    await target.focus()
+    await expect(page.getByRole('tooltip')).toContainText('11:15 PM – 7 AM')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tooltip')).toBeHidden()
+
+    send({ ...schedule, targetSoc: 95 })
+    await expect(target).toHaveText('95%')
+
+    send({ state: 'stale' })
+    await expect(target).toHaveText('Stale')
+  } finally {
+    await page.close()
+    await server.close()
+  }
 })

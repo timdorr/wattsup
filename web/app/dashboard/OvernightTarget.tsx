@@ -32,22 +32,18 @@ export function OvernightTarget({ overnight, clock, sidebar }: Props) {
   const ready = overnight.state === 'ready'
   const disabled = ready && !overnight.permitted
   const target = ready ? overnight.targetSoc + '%' : messages[overnight.state][0]
-  const rows = [['Overnight target', target]]
-
-  if (ready) {
-    rows.push(
-      ['Charging window', chargingHours(overnight)],
-      ['AC charging for period', disabled ? 'Disabled' : 'Permitted'],
-      ['Last updated', clock.format(overnight.observedAt)],
-    )
-  }
 
   return (
     <BatteryDetails
       centered
       sidebar={sidebar}
       label={`Overnight target ${target}${disabled ? ', AC charging disabled' : ''}`}
-      rows={rows}
+      rows={[
+        ['Overnight target', target],
+        ready && ['Charging window', chargingHours(overnight)],
+        ready && ['AC charging for period', disabled ? 'Disabled' : 'Permitted'],
+        ready && ['Last updated', clock.format(overnight.observedAt)],
+      ]}
       note={ready ? undefined : messages[overnight.state][1]}
       className={`h-48 text-scale narrow:ml-auto narrow:h-88 narrow:text-meta ${sidebar ? 'ml-auto' : ''}`}
     >
