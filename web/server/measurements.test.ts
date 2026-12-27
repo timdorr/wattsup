@@ -53,5 +53,6 @@ test('signed battery power projects charge to full or discharge to reserve', () 
     state: 'discharging',
     hoursRemaining: expect.closeTo(14.848),
   })
-  expect(estimate(6000, hour / 2).state).toBe('unavailable')
+  expect(estimate(6000, hour / 2)).toEqual(estimate(6000))
+  expect(estimate(6000, 0).state).toBe('unavailable')
 })

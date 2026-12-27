@@ -60,7 +60,7 @@ export function predictBattery(
 
   if (!capacityKwh || capacityKwh < 0 || !Number.isFinite(capacityKwh)) return unavailable
   if (soc === null || !Number.isFinite(soc) || soc < 0 || soc > 100) return unavailable
-  if (!coveredMs || coveredMs < windowMs * 0.9 || coveredMs > windowMs) return unavailable
+  if (!(coveredMs > 0 && coveredMs <= windowMs)) return unavailable
 
   const estimate = (watts: number, limit = maximumSoc): BatteryPrediction => {
     if (!Number.isFinite(watts)) return unavailable

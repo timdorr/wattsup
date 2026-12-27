@@ -293,9 +293,10 @@ test('only fresh, permitted settings and a live grid support AC estimates', () =
   })
 })
 
-test('stale power and incomplete coverage suppress predictions', () => {
+test('fresh measurements after a gap can establish a new prediction', () => {
   expect(forecast(evening, (age) => (age < 10 ? null : discharge)).state).toBe('unavailable')
-  expect(forecast(evening, (age) => (age > 90 ? null : discharge)).state).toBe('unavailable')
+  const result = forecast(evening, (age) => (age > 90 ? null : discharge))
+  expect(result).toMatchObject({ averagePowerKw: 3.84, gridCharge: { projectedSoc: 83 } })
 })
 
 test('static schedules retain the rolling rate and reserve margin', () => {
