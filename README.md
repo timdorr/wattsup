@@ -11,7 +11,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 ## 🌟 Features
 
 - **Multi-Device Monitoring**: Simultaneously monitor multiple Sol-Ark inverters.
-- **Real-time Data Collection**: The collector reads power and SOC from each inverter, then waits one second per port before the next sweep. [Optional register groups](docs/registers.md) collect settings on their own schedules.
+- **Real-time Data Collection**: The collector reads power and SOC from each inverter, then waits one second per port before the next sweep. Optional `register_groups` collect settings on their own schedules.
 - **Robust Communication**: Modbus RTU over USB with automatic retry and error handling, decoupled from database connectivity.
 - **Memory-First Buffer & Async Sync**: Keeps normal telemetry entirely in memory (zero disk writes in steady state) and spills to a pure-Go embedded SQLite (WAL mode) queue only if an extended outage exceeds `max_memory_rows` or on graceful shutdown with unsynced rows, protecting against WiFi blips and remote DB restarts while avoiding flash wear.
 - **Time-Series Database**: Optimized TimescaleDB storage with hourly continuous aggregates (`metrics_hourly`), automatic aggregate refresh after >90-minute backfills, and 7-day native compression (~96% disk reduction) for indefinite retention.
@@ -115,8 +115,6 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     | `flush_interval` | `"1s"` | Steady-state sync interval to PostgreSQL |
     | `max_rows` | `5000000` | Cap on buffered rows (~2 days at 4 inverters × 7 registers × 1 Hz); oldest rows are evicted if exceeded |
     | `max_memory_rows` | `100000` | Rows kept purely in RAM before spilling to SQLite (~1 hour at 4 inverters × 7 registers × 1 Hz) |
-
-    To collect other measurements or show the overnight battery target on the dashboard, see [Register groups and overnight charging](docs/registers.md). The [Sol-Ark example](docs/solark-tou.json) lists all five read-only groups.
 
 5.  **Validate the configuration and run the application**
 
