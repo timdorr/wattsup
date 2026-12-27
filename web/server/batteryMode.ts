@@ -18,9 +18,11 @@ export function batteryMode(
   const solarSurplus = Math.max(0, solar - home - exported)
   const gridSurplus = Math.max(0, grid - Math.max(0, home - solar))
 
-  // Allow for skew and conversion losses, but require most of the measured
-  // charge to be accounted for even when power is just above the deadband.
-  const tolerance = Math.min(charging / 4, Math.max(deadbandW, charging * 0.1))
+  // The load and battery meters sample at different times. Allow 5% of
+  // load for skew plus 10% of charge for losses, capped so a single source
+  // must still account for at least 80% of the charge.
+  const allowance = home * 0.05 + charging * 0.1
+  const tolerance = Math.min(charging * 0.2, Math.max(deadbandW, allowance))
   const required = charging - tolerance
   if (solarSurplus >= required && grid <= tolerance) return 'solar'
   if (gridSurplus >= required && solarSurplus <= tolerance) return 'ac'

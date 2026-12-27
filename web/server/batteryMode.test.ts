@@ -19,6 +19,15 @@ test.each([
   expect(batteryMode({ ...charging, solar, grid }, 100)).toBe(mode)
 })
 
+test('small import and load skew can accompany sustained solar charging', () => {
+  const sunny = { ...charging, home: 4000, solar: 6100, grid: 300 }
+  expect(batteryMode(sunny, 100)).toBe('solar')
+
+  // A large home load cannot hide material grid assistance.
+  const assisted = { ...charging, home: 15000, solar: 16750, grid: 750 }
+  expect(batteryMode(assisted, 100)).toBe('mixed')
+})
+
 test('a missing load or a small amount of solar is insufficient evidence of solar charging', () => {
   expect(batteryMode({ ...charging, home: null, solar: 9000, grid: 100 }, 100)).toBe('unknown')
   expect(batteryMode({ ...charging, battery: -110, solar: 6020, grid: 0 }, 100)).toBe('unknown')
