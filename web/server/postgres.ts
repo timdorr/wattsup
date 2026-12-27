@@ -264,6 +264,7 @@ export function createSource(site: Site, databaseUrl: string, stateDirectory: st
     configuration,
     summary,
     observation: history.observation,
+    session: history.session,
     close,
   }
 }

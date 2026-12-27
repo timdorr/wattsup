@@ -14,6 +14,7 @@ import {
   combineBattery,
   emptyBatteryBlock,
   maxGap,
+  prependBatterySample,
 } from './batteryEnergy'
 
 export const block = 5 * 60_000
@@ -330,6 +331,38 @@ export function createHistory(timeZone: string) {
     return energy
   }
 
+  // Restrict a transition estimate to the current uninterrupted run. Keep
+  // the selected range's decay and use each battery timestamp only once.
+  function session(
+    from: number,
+    end: number,
+    windowMs: number,
+    accepts: (row: Reading) => boolean | null,
+  ) {
+    const start = Math.max(from, end - windowMs)
+    const total = emptyBatteryBlock(end, windowMs)
+
+    for (let time = floor(end, 1000); time >= floor(start, 1000); time -= 1000) {
+      const last = total.first?.at ?? end
+      if (last - time >= maxGap + 1000) break
+      const row = frames.get(time)
+      if (!row || row.battery === null || row.at > end) continue
+
+      const at = row.batteryAt ?? row.at
+      if (at < start || last - at > maxGap) break
+      if (total.first && at >= last) continue
+
+      // Incomplete frames are gaps. A measured change ends this run.
+      const accepted = accepts(row)
+      if (accepted === null) continue
+      if (!accepted) break
+
+      prependBatterySample(total, { at, watts: row.battery })
+    }
+
+    return total
+  }
+
   function expire(now: number) {
     const cutoff = hotStart(now)
     const oldest = archiveStart(now)
@@ -398,5 +431,5 @@ export function createHistory(timeZone: string) {
     }
   }
 
-  return { record, archive, expire, summary, observation }
+  return { record, archive, expire, summary, observation, session }
 }
