@@ -41,7 +41,9 @@ for (const minutes of [5, 15, 30]) {
     expect(metrics.text).toBeLessThanOrEqual(metrics.available + 1)
     expect(metrics.pageWidth).toBeLessThanOrEqual(390)
 
+    const ready = page.waitForResponse('/wattsup/events?range=' + range)
     await page.reload()
+    await ready
     await expect(selector).toHaveValue(range)
     await selector.selectOption('1h')
     await expect(page).toHaveURL('/wattsup?tag=phone')
@@ -56,7 +58,11 @@ test('range bookmarks work under the mount and preserve other parameters', async
 }) => {
   const selector = page.getByRole('combobox', { name: 'History range' })
   feed.show('dip')
+
+  // Server-rendered controls are visible before React attaches their handlers.
+  const ready = page.waitForResponse('/wattsup/events?range=1h')
   await page.goto('/wattsup?range=bad&tag=a&tag=b')
+  await ready
   await expect(selector).toHaveValue('1h')
 
   await page.evaluate(() => {
@@ -90,7 +96,9 @@ test('a later selection supersedes a slow loader without losing the previous dis
   page,
 }) => {
   const selector = page.getByRole('combobox', { name: 'History range' })
+  const ready = page.waitForResponse('/events?range=1h')
   await page.goto('/?range=1h')
+  await ready
   await expect(selector).toHaveValue('1h')
 
   const hold = Promise.withResolvers<void>()
@@ -115,7 +123,12 @@ test('two viewers can browse separate ranges', async ({ newPage }) => {
   const tv = await newPage()
   const phone = await newPage({ viewport: { width: 390, height: 844 } })
   try {
-    await Promise.all([tv.goto('/wattsup?range=7d'), phone.goto('/wattsup')])
+    await Promise.all([
+      tv.waitForResponse('/wattsup/events?range=7d'),
+      phone.waitForResponse('/wattsup/events?range=1h'),
+      tv.goto('/wattsup?range=7d'),
+      phone.goto('/wattsup'),
+    ])
 
     await phone.getByRole('combobox').selectOption('24h')
     await expect(phone).toHaveURL(/range=24h/)
