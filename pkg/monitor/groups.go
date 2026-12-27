@@ -30,6 +30,11 @@ func registerBlocks(id int, groups []config.RegisterGroup) []registerBlock {
 			continue
 		}
 
+		interval, err := time.ParseDuration(group.Interval)
+		if err != nil || interval < time.Second {
+			panic("invalid interval for register group " + group.Name + ": " + group.Interval)
+		}
+
 		registers := slices.Clone(group.Registers)
 		slices.SortFunc(registers, func(a, b config.Register) int {
 			return cmp.Compare(a.Address, b.Address)
@@ -49,7 +54,7 @@ func registerBlocks(id int, groups []config.RegisterGroup) []registerBlock {
 			blocks = append(blocks, registerBlock{
 				group:     group.Name,
 				registers: registers[:n],
-				interval:  group.Interval,
+				interval:  interval,
 			})
 			registers = registers[n:]
 		}

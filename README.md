@@ -116,10 +116,9 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     | `max_rows` | `5000000` | Cap on buffered rows (~2 days at 4 inverters × 7 registers × 1 Hz); oldest rows are evicted if exceeded |
     | `max_memory_rows` | `100000` | Rows kept purely in RAM before spilling to SQLite (~1 hour at 4 inverters × 7 registers × 1 Hz) |
 
-5.  **Validate the configuration and run the application**
+5.  **Run the application**
 
     ```bash
-    ./wattsup --check-config
     ./wattsup
     ```
 

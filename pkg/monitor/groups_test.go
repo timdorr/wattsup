@@ -46,11 +46,11 @@ func runFor(t *testing.T, m *Monitor, duration time.Duration) {
 func TestOptionalCadence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fast := config.RegisterGroup{
-			Name: "Fast", Interval: 4 * time.Second, Devices: []int{1},
+			Name: "Fast", Interval: "4s", Devices: []int{1},
 			Registers: []config.Register{{Address: 13}, {Address: 11}, {Address: 10}},
 		}
 		slow := config.RegisterGroup{
-			Name: "Slow", Interval: 12 * time.Second,
+			Name: "Slow", Interval: "12s",
 			Registers: []config.Register{{Address: 14}},
 		}
 		if blocks := registerBlocks(2, []config.RegisterGroup{fast, slow}); len(blocks) != 1 || blocks[0].group != "Slow" {
@@ -97,7 +97,7 @@ func TestOptionalCadence(t *testing.T) {
 }
 
 func TestMaximumBlockSize(t *testing.T) {
-	group := config.RegisterGroup{Interval: time.Minute}
+	group := config.RegisterGroup{Interval: "1m"}
 	for i := 0; i < 126; i++ {
 		group.Registers = append(group.Registers, config.Register{Address: uint16(i)})
 	}
@@ -119,7 +119,7 @@ func TestReconnectSkipsMissedIntervals(t *testing.T) {
 			return []byte{0, 1}, nil
 		}}
 		group := config.RegisterGroup{
-			Interval:  10 * time.Second,
+			Interval:  "10s",
 			Registers: []config.Register{{Address: 10}, {Address: 13}},
 		}
 		runFor(t, testMonitor(t, client, &mockMetricSink{}, group), 89500*time.Millisecond)
@@ -161,7 +161,7 @@ func TestOptionalFailures(t *testing.T) {
 					return []byte{0, 1}, nil
 				}}
 				group := config.RegisterGroup{
-					Interval:  time.Minute,
+					Interval:  "1m",
 					Registers: []config.Register{{Address: 10}, {Address: 11}, {Address: 13}},
 				}
 				m := testMonitor(t, client, sink, group)
@@ -209,7 +209,7 @@ func TestCancelDuringOptionalRequest(t *testing.T) {
 			return []byte{0, 1}, nil
 		}}
 		sink := &mockMetricSink{}
-		group := config.RegisterGroup{Interval: time.Minute, Registers: []config.Register{{Address: 10}}}
+		group := config.RegisterGroup{Interval: "1m", Registers: []config.Register{{Address: 10}}}
 		runFor(t, testMonitor(t, client, sink, group), 2*time.Second)
 		if time.Since(start) != 4*time.Second || len(sink.metrics) != 1 || client.connectCount != 1 {
 			t.Fatalf("in-flight request did not finish cleanly: %s, %+v, %+v", time.Since(start), client, sink.metrics)
@@ -255,7 +255,7 @@ func TestFC03ThroughSQLite(t *testing.T) {
 		return client.handler.Encode(&modbus.ProtocolDataUnit{FunctionCode: 3, Data: data})
 	}))
 	group := config.RegisterGroup{
-		Interval:  time.Minute,
+		Interval:  "1m",
 		Encoding:  "uint16",
 		Registers: []config.Register{{Address: 10}, {Address: 11, Encoding: "int16"}},
 	}
