@@ -1,9 +1,5 @@
 {
   "timeZone": "UTC",
-  "thresholds": {
-    "homeW": [10000, 17500, 25000],
-    "socPct": [20, 50]
-  },
   "solar": {
     "wattsPerUnit": 1,
     "inputs": [
@@ -20,9 +16,6 @@
     "wattsPerUnit": 1,
     "meters": [[1], [2], [3], [4]],
     "capacityKwh": 153.6,
-    "minimumSoc": 20,
-    "maximumSoc": 100,
-    "deadbandW": 100,
     "gridCharging": { "startHour": 23, "endHour": 7 }
   },
   "soc": { "register": 184, "banks": [{ "devices": [1, 2, 3, 4] }] }

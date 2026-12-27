@@ -60,9 +60,7 @@ describe('display preferences in the site profile', () => {
   const site = readSite('site.example.json')
 
   test('older profiles and individual overrides keep the other defaults', () => {
-    const original = { ...site }
-    delete original.thresholds
-    expect(parseSite(original).thresholds ?? defaultThresholds).toEqual(defaultThresholds)
+    expect(site.thresholds).toEqual(defaultThresholds)
 
     const thresholds = { chargingW: [1000, 2000], socPct: [30, 60] }
     const custom = parseSite({ ...site, thresholds })

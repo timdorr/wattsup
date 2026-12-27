@@ -31,7 +31,7 @@ const input = v.strictObject({
   registers: v.pipe(v.array(id), v.nonEmpty(), v.check(distinct, 'Repeated PV register')),
 })
 
-const positiveKwh = v.pipe(v.number(), v.finite(), v.gtValue(0))
+const positive = v.pipe(v.number(), v.finite(), v.gtValue(0))
 const socLimit = v.pipe(v.number(), v.minValue(0), v.maxValue(100))
 
 const localHour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23))
@@ -42,7 +42,7 @@ const gridCharging = v.pipe(
 
 const bank = v.strictObject({
   devices,
-  usableKwh: v.optional(positiveKwh),
+  usableKwh: v.optional(positive),
 })
 
 // Bank usable energy weights the SOC measurement. Predictions use the
@@ -50,7 +50,7 @@ const bank = v.strictObject({
 const battery = v.pipe(
   v.strictObject({
     ...meter.entries,
-    capacityKwh: v.optional(positiveKwh),
+    capacityKwh: v.optional(positive),
     gridCharging: v.optional(gridCharging),
     minimumSoc: v.optional(socLimit, 20),
     maximumSoc: v.optional(socLimit, 100),
@@ -66,11 +66,10 @@ function increasing(limits: number[]) {
   return limits.every((value, i) => i === 0 || value > limits[i - 1])
 }
 
-const watt = v.pipe(v.number(), v.finite(), v.gtValue(0))
 const percent = v.pipe(v.number(), v.gtValue(0), v.maxValue(100))
-const twoLimits = v.strictTuple([watt, watt])
-const threeLimits = v.strictTuple([watt, watt, watt])
-const fourLimits = v.strictTuple([watt, watt, watt, watt])
+const twoLimits = v.strictTuple([positive, positive])
+const threeLimits = v.strictTuple([positive, positive, positive])
+const fourLimits = v.strictTuple([positive, positive, positive, positive])
 
 const thresholds = v.pipe(
   v.strictObject({
@@ -97,8 +96,11 @@ const weather = v.strictObject({
 const profile = v.strictObject({
   timeZone: v.string(),
   weather: v.optional(weather),
-  thresholds: v.optional(thresholds),
-  chartGapMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(60_000))),
+  thresholds: v.optional(thresholds, {}),
+  chartGapMs: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(60_000)),
+    15_000,
+  ),
   solar: v.strictObject({
     wattsPerUnit,
     inputs: v.pipe(

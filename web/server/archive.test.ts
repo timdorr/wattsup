@@ -33,7 +33,8 @@ test('a rolling archive is private to the database and calibrated meter profile'
     expect(await openArchive(directory, site, 'local').read(at)).toEqual(buckets)
     expect(await openArchive(directory, site, 'other').read(at)).toBeUndefined()
 
-    const otherColors = { ...site, thresholds: undefined }
+    const otherColors = structuredClone(site)
+    otherColors.thresholds.homeW = [2000, 3000, 4000]
     expect(await openArchive(directory, otherColors, 'local').read(at)).toEqual(buckets)
 
     const newReserve = structuredClone(site)
