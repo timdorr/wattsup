@@ -1,0 +1,64 @@
+{
+  "register_groups": [
+    {
+      "name": "TOU mode and days",
+      "interval": "1m",
+      "encoding": "uint16",
+      "registers": [
+        { "name": "TOU flags", "address": 248 }
+      ]
+    },
+    {
+      "name": "Schedule times",
+      "interval": "1m",
+      "encoding": "uint16",
+      "registers": [
+        { "name": "Time 1 start", "address": 250 },
+        { "name": "Time 2 start", "address": 251 },
+        { "name": "Time 3 start", "address": 252 },
+        { "name": "Time 4 start", "address": 253 },
+        { "name": "Time 5 start", "address": 254 },
+        { "name": "Time 6 start", "address": 255 }
+      ]
+    },
+    {
+      "name": "Discharge limits",
+      "interval": "1m",
+      "encoding": "uint16",
+      "registers": [
+        { "name": "Time 1 discharge limit", "address": 256 },
+        { "name": "Time 2 discharge limit", "address": 257 },
+        { "name": "Time 3 discharge limit", "address": 258 },
+        { "name": "Time 4 discharge limit", "address": 259 },
+        { "name": "Time 5 discharge limit", "address": 260 },
+        { "name": "Time 6 discharge limit", "address": 261 }
+      ]
+    },
+    {
+      "name": "Battery targets",
+      "interval": "1m",
+      "encoding": "uint16",
+      "registers": [
+        { "name": "Time 1 SOC target", "address": 268 },
+        { "name": "Time 2 SOC target", "address": 269 },
+        { "name": "Time 3 SOC target", "address": 270 },
+        { "name": "Time 4 SOC target", "address": 271 },
+        { "name": "Time 5 SOC target", "address": 272 },
+        { "name": "Time 6 SOC target", "address": 273 }
+      ]
+    },
+    {
+      "name": "Period flags",
+      "interval": "1m",
+      "encoding": "uint16",
+      "registers": [
+        { "name": "Time 1 flags", "address": 274 },
+        { "name": "Time 2 flags", "address": 275 },
+        { "name": "Time 3 flags", "address": 276 },
+        { "name": "Time 4 flags", "address": 277 },
+        { "name": "Time 5 flags", "address": 278 },
+        { "name": "Time 6 flags", "address": 279 }
+      ]
+    }
+  ]
+}
