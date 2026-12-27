@@ -16,6 +16,11 @@ function displayedSnapshot(initial: Snapshot, live: Snapshot | null): Snapshot {
   // first event in this range if the loader also missed a change in charge.
   const changed =
     initial.reading?.soc !== live.reading?.soc ||
+    initial.grid.state !== live.grid.state ||
+    initial.overnight?.state !== live.overnight?.state ||
+    (initial.overnight?.state === 'ready' &&
+      live.overnight?.state === 'ready' &&
+      initial.overnight.observedAt !== live.overnight.observedAt) ||
     Math.sign(initial.reading?.battery ?? 0) !== Math.sign(live.reading?.battery ?? 0)
   const prediction: Snapshot['prediction'] =
     changed && initial.prediction ? { state: 'unavailable' } : initial.prediction

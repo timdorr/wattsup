@@ -54,6 +54,18 @@ export interface BatteryEnergy {
   coveredMs: number
 }
 
+// Schedule boundaries are local minutes since midnight in the site's time zone.
+export interface ChargingSchedule {
+  startMinute: number
+  endMinute: number
+  targetSoc: number
+  permitted: boolean
+}
+
+export type Overnight =
+  | { state: 'unavailable' | 'stale' | 'uncertain' }
+  | (ChargingSchedule & { state: 'ready'; observedAt: number; expiresAt: number })
+
 export type BatteryPrediction =
   | { state: 'holding' | 'full' | 'reserve' | 'unavailable' }
   | {
@@ -78,6 +90,7 @@ export interface Snapshot {
   reading: Reading | null
   recentPower: RecentPower
   prediction: BatteryPrediction | null
+  overnight?: Overnight
   grid: Grid
   range: RangeKey
   historyLoading: boolean

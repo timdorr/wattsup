@@ -6,6 +6,7 @@ import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../app/
 import { chargingWindow, compareWithWindow } from './chargingWindow'
 import * as events from './events'
 import { createMonitor, defaultWindows } from './incidents'
+import { watchOvernight } from './overnight'
 import { createSource } from './postgres'
 import { predictBattery } from './prediction'
 import { readSite, weatherUrl as windy } from './site'
@@ -45,6 +46,8 @@ const monitor = createMonitor({
 })
 
 const source = createSource(site, database, stateDirectory)
+const mapping = battery.gridCharging?.tou
+const settings = mapping && watchOvernight(mapping, source.configuration)
 
 export const weatherUrl = windy(site.weather)
 export const { observation } = source
@@ -98,6 +101,7 @@ export function snapshot(range: RangeKey = defaultRange): Snapshot {
     timeZone,
     thresholds,
     chartGapMs,
+    overnight: settings?.current(live.now),
     prediction: prediction && compareWithWindow(prediction, live.reading, nextCharge(live.now)),
     ...history,
   }
@@ -157,6 +161,7 @@ void poll()
 function stop() {
   closed = true
   clearInterval(timer)
+  settings?.close()
   events.close()
   monitor.close()
   process.off('SIGTERM', stop)

@@ -35,8 +35,21 @@ const positive = v.pipe(v.number(), v.finite(), v.gtValue(0))
 const socLimit = v.pipe(v.number(), v.minValue(0), v.maxValue(100))
 
 const localHour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23))
+const tou = v.strictObject({
+  devices: v.pipe(devices, v.check(distinct, 'Repeated TOU device')),
+  startRegister: id,
+  endRegister: id,
+  targetSocRegister: id,
+  flagsRegister: id,
+  chargeMask: v.optional(id, 1),
+  maxAgeSeconds: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(10), v.maxValue(86_400)),
+    180,
+  ),
+})
+
 const gridCharging = v.pipe(
-  v.strictObject({ startHour: localHour, endHour: localHour }),
+  v.strictObject({ startHour: localHour, endHour: localHour, tou: v.optional(tou) }),
   v.check(({ startHour, endHour }) => startHour !== endHour, 'Charging hours must differ'),
 )
 
@@ -128,6 +141,29 @@ const profile = v.strictObject({
 
 export type Site = v.InferOutput<typeof profile>
 
+export type Tou = v.InferOutput<typeof tou>
+
+export function telemetryRegisters(site: Site) {
+  return [
+    ...new Set([
+      site.home.register,
+      site.battery.register,
+      site.grid.register,
+      site.soc.register,
+      ...site.solar.inputs.flatMap((input) => input.registers),
+    ]),
+  ]
+}
+
+export function touRegisters(mapping: Tou) {
+  return [
+    mapping.startRegister,
+    mapping.endRegister,
+    mapping.targetSocRegister,
+    mapping.flagsRegister,
+  ]
+}
+
 export function weatherUrl(center: Site['weather']) {
   if (!center) return undefined
 
@@ -153,6 +189,11 @@ export function parseSite(value: unknown): Site {
 
   // Reject unknown zones before starting the sampler.
   new Intl.DateTimeFormat('en', { timeZone: site.timeZone })
+
+  const mapping = site.battery.gridCharging?.tou
+  if (mapping && !distinct([...telemetryRegisters(site), ...touRegisters(mapping)])) {
+    throw new Error('TOU registers must be distinct from each other and telemetry registers')
+  }
 
   return site
 }
