@@ -70,3 +70,52 @@ test('viewers share a session until a repair changes its measurements', () => {
   expect(history.session(10_000, 30_000, 300_000, charging).coveredMs).toBe(20_000)
   expect(history.session(0, 30_000, 300_000, () => false).coveredMs).toBe(0)
 })
+
+test.each([
+  { step: 4, spike: 9000, wattHours: 1500, established: false },
+  { step: 8, spike: 9000, wattHours: 250, established: false },
+  { step: 4, spike: 3000, wattHours: 0, established: false },
+  { step: 4, spike: 1000, wattHours: -500, established: true },
+])(
+  'includes a $spike W reversal every $step samples in both directions',
+  ({ step, spike, wattHours, established }) => {
+    const hour = 3_600_000
+    for (const sign of [1, -1]) {
+      const history = createHistory('UTC')
+      history.record(
+        Array.from({ length: 721 }, (_, i) => ({
+          ...frame(i * 5000),
+          battery: sign * (i % step === 1 ? spike : -1000),
+        })),
+      )
+
+      const accepts = (row: Reading) => row.battery !== null && sign * row.battery < 0
+      const run = history.session(0, hour, hour, accepts, 100)
+      expect(run.coveredMs).toBe(hour)
+      expect(run.wattHours).toBeCloseTo(sign * wattHours)
+      expect(run.established).toBe(established)
+
+      // The entire window is one cycling session. Its signed rate must
+      // match the independent, forward integration of every observation.
+      const { batteryEnergy } = history.summary(hour)
+      expect(run.weightedPowerW).toBeCloseTo(batteryEnergy.weightedPowerW, 6)
+    }
+  },
+)
+
+test('a recent charge trend cannot override net discharge in a continuing session', () => {
+  const hour = 3_600_000
+  const history = createHistory('UTC')
+  history.record(
+    Array.from({ length: 721 }, (_, i) => {
+      const spike = i < 480 ? 9000 : 1000
+      return { ...frame(i * 5000), battery: i % 4 === 1 ? spike : -1000 }
+    }),
+  )
+
+  const charging = (row: Reading) => row.battery !== null && row.battery < 0
+  const rate = history.session(0, hour, hour, charging, 100)
+  expect(rate.wattHours).toBeGreaterThan(0)
+  expect(rate.weightedPowerW).toBeLessThan(-100)
+  expect(rate.established).toBe(false)
+})

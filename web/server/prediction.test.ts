@@ -55,13 +55,15 @@ function timeline(
   now: number,
   sample: (secondsAgo: number) => Values | null,
   range: RangeKey = '1h',
+  cadenceMs = 5000,
 ) {
   const history = createHistory(zone)
   const { windowMs } = rangeSpec(predictionRange(range))
   const rows: Reading[] = []
-  for (let i = windowMs / 1000; i >= 0; i -= 5) {
-    const values = sample(i)
-    if (values) rows.push({ at: now - i * 1000, ...values })
+  for (let i = Math.floor(windowMs / cadenceMs); i >= 0; i--) {
+    const ageMs = i * cadenceMs
+    const values = sample(ageMs / 1000)
+    if (values) rows.push({ at: now - ageMs, ...values })
   }
 
   history.record(rows)
@@ -330,6 +332,64 @@ test('brief fluctuations and a one-point rounding change can still represent a s
     state: 'holding',
     gridCharge: { projectedSoc: 88, expected: 'no' },
   })
+})
+
+// Three 1 kW observations in one direction, then 9 kW in the other.
+// Integrate backwards from 88% so the rounded SOC follows the measured load.
+function cyclingLoad(sign: number, cadenceMs: number) {
+  const solar = sign > 0 ? 3000 : 12_000
+  return (age: number) => {
+    const step = Math.round((age * 1000) / cadenceMs)
+    const phase = step % 4
+    const battery = sign * (phase === 3 ? 9000 : -1000)
+    const home = solar + 50 + battery
+
+    // Each cycle integrates to 6 kW × cadence. The partial cycle uses
+    // the mean of adjacent samples for each of its completed intervals.
+    const cycles = Math.floor(step / 4)
+    const partial = [0, -1, -2, 2][phase]
+    const kwh = (sign * (6 * cycles + partial) * cadenceMs) / hour
+    const soc = Math.round(88 + (100 * kwh) / 153.6)
+    return { solar, home, grid: 50, battery, soc }
+  }
+}
+
+test.each(['5m', '1h', '6h'] as const)(
+  'repeated reversals cannot produce an opposite ETA over %s',
+  (range) => {
+    const noon = midnight + 12 * hour
+    for (const cadence of [5000, 1350]) {
+      for (const sign of [1, -1]) {
+        const result = timeline(noon, cyclingLoad(sign, cadence), range, cadence)()
+        expect(result).not.toHaveProperty('hoursRemaining')
+        expect(result?.gridCharge).toBeUndefined()
+      }
+    }
+  },
+)
+
+test('a sustained change after cycling establishes a fresh rate in either direction', () => {
+  const noon = midnight + 12 * hour
+  for (const cadence of [5000, 1350]) {
+    for (const sign of [1, -1]) {
+      const cycle = cyclingLoad(sign, cadence)
+
+      // Stop the spikes entirely, or settle in the opposite direction
+      // from the light-load readings that closed the cycling period.
+      for (const next of [cycle(0), sign === 1 ? discharge : solar]) {
+        const predict = timeline(
+          noon,
+          (age) => (age <= 60 ? { ...next, soc: 88 } : cycle(age - 60)),
+          '1h',
+          cadence,
+        )
+        expect(predict()).toMatchObject({
+          averagePowerKw: expect.closeTo(next.battery / 1000),
+          targetSoc: next.battery < 0 ? 100 : 20,
+        })
+      }
+    }
+  }
 })
 
 test('alternating idle and discharge readings cannot establish both sessions', () => {

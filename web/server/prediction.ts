@@ -137,7 +137,7 @@ export function createPredictor(timeZone: string, battery: Site['battery'], sess
     const socAt = reading.socAt ?? reading.at
     if (mode === 'solar') {
       if (soc >= maximumSoc) return { state: 'full' }
-      const rate = session(0, reading.at, windowMs, samples.solar)
+      const rate = session(0, reading.at, windowMs, samples.solar, deadbandW)
       return chargingEstimate(capacityKwh, soc, socAt, maximumSoc, rate)
     }
 
@@ -159,7 +159,7 @@ export function createPredictor(timeZone: string, battery: Site['battery'], sess
       // Both pure AC and mixed charging depend on the grid. Neither proves
       // there will be enough solar power to continue past the AC target.
       const start = Math.max(window.startsAt, grid.outages.at(-1)?.end ?? 0)
-      const rate = session(start, reading.at, windowMs, samples[mode])
+      const rate = session(start, reading.at, windowMs, samples[mode], deadbandW)
       return chargingEstimate(capacityKwh, soc, socAt, schedule.targetSoc, rate, window.endsAt)
     }
 
@@ -167,7 +167,7 @@ export function createPredictor(timeZone: string, battery: Site['battery'], sess
 
     const idle = mode === 'idle'
     const from = idle ? reading.at - 60_000 : (grid.since ?? 0)
-    const rate = session(from, reading.at, windowMs, samples[mode])
+    const rate = session(from, reading.at, windowMs, samples[mode], deadbandW)
     if (!rate.established) return { state: 'unavailable' }
 
     let estimate: BatteryPrediction

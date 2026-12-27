@@ -26,6 +26,7 @@ interface CachedSession {
   start: number
   end: number
   accepts: SessionFilter
+  deadbandW: number
   energy: BatteryEnergy & { established: boolean; minSoc: number; maxSoc: number }
 }
 
@@ -347,21 +348,36 @@ export function createHistory(timeZone: string) {
     return energy
   }
 
-  // Restrict the estimate to the current uninterrupted run. Keep
-  // the selected range's decay and use each battery timestamp only once.
-  function session(from: number, end: number, windowMs: number, accepts: SessionFilter) {
+  // Matching samples bound the session. Integrate signed battery power
+  // between them using the selected range's decay and each timestamp once.
+  function session(
+    from: number,
+    end: number,
+    windowMs: number,
+    accepts: SessionFilter,
+    deadbandW = 0,
+  ) {
     const start = Math.max(from, end - windowMs)
     const cached = sessions.get(windowMs)
-    if (cached?.start === start && cached.end === end && cached.accepts === accepts) {
+    if (
+      cached?.start === start &&
+      cached.end === end &&
+      cached.accepts === accepts &&
+      cached.deadbandW === deadbandW
+    ) {
       return cached.energy
     }
 
-    const total = emptyBatteryBlock(end, windowMs)
+    let total = { ...emptyBatteryBlock(end, windowMs), minSoc: Infinity, maxSoc: -Infinity }
+    let latestRun: typeof total | undefined
+    const pending: { at: number; watts: number }[] = []
     let previousAt = Infinity
     let recent = 0
     let matching = 0
-    let minSoc = Infinity
-    let maxSoc = -Infinity
+
+    function direction(watts: number) {
+      return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)
+    }
 
     for (let time = floor(end, 1000); time >= floor(start, 1000); time -= 1000) {
       const last = total.first?.at ?? end
@@ -375,29 +391,55 @@ export function createHistory(timeZone: string) {
       previousAt = at
 
       const accepted = accepts(row)
-      if (accepted === null) continue
-      if (end - at <= minimumSessionMs) {
+      if (accepted !== null && end - at <= minimumSessionMs) {
         recent++
         if (accepted) matching++
       }
 
-      // Brief pauses can be bridged only within maxGap of the last match.
-      if (!accepted) continue
+      if (!accepted) {
+        const sign = direction(row.battery)
+        if (!total.first || !sign || sign === direction(total.first.watts)) continue
+
+        // A steady run has replaced cycling once it lasts longer than
+        // the preceding cycle. Keep an isolated spike in the integral.
+        if (latestRun && latestRun.coveredMs >= minimumSessionMs) {
+          const cycleMs = total.coveredMs - latestRun.coveredMs
+          if (latestRun.coveredMs > cycleMs) {
+            total = latestRun
+            break
+          }
+        }
+        pending.push({ at, watts: row.battery })
+        continue
+      }
+
+      // Only integrate reversals bracketed by two matches within maxGap.
+      // An unconfirmed tail belongs to the previous session.
+      if (pending.length) {
+        latestRun ??= { ...total }
+        for (const sample of pending) prependBatterySample(total, sample)
+        pending.length = 0
+      }
 
       if (row.soc !== null) {
-        minSoc = Math.min(minSoc, row.soc)
-        maxSoc = Math.max(maxSoc, row.soc)
+        total.minSoc = Math.min(total.minSoc, row.soc)
+        total.maxSoc = Math.max(total.maxSoc, row.soc)
       }
       prependBatterySample(total, { at, watts: row.battery })
     }
 
-    const { weightedPowerW, wattHours, coveredMs } = total
+    const { weightedPowerW, wattHours, coveredMs, minSoc, maxSoc } = total
 
-    // Alternating modes might each have gaps below maxGap. Require the
-    // measured mode to account for at least two thirds of recent samples.
-    const established = coveredMs >= minimumSessionMs && matching >= (2 * recent) / 3
+    // A mode can dominate the sample count while short reversals dominate
+    // energy. Require both net and weighted power to support this direction.
+    const sign = direction(total.last?.watts ?? 0)
+    const established =
+      coveredMs >= minimumSessionMs &&
+      matching >= (2 * recent) / 3 &&
+      direction(weightedPowerW) === sign &&
+      direction((wattHours * hour) / coveredMs) === sign
     const energy = { weightedPowerW, wattHours, coveredMs, established, minSoc, maxSoc }
-    sessions.set(windowMs, { start, end, accepts, energy })
+    sessions.set(windowMs, { start, end, accepts, deadbandW, energy })
     return energy
   }
 
