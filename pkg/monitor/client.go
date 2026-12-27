@@ -17,6 +17,9 @@ func NewModbusClient(portFileName string, id int) ModbusClient {
 	handler.DataBits = 8
 	handler.Parity = "N"
 	handler.Timeout = 3 * time.Second
+	// The monitor owns the entire connection lifecycle. A background idle
+	// timer must not close this port during a read or reconnect.
+	handler.IdleTimeout = 0
 	handler.SlaveId = byte(id)
 
 	return &ModbusClientImpl{

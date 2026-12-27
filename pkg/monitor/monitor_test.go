@@ -69,7 +69,7 @@ func TestReadAndStore(t *testing.T) {
 			sink:       sink,
 		}
 
-		err := m.readAndStore()
+		err := m.readAndStore(t.Context())
 		if err != nil {
 			t.Fatalf("readAndStore() error = %v, wantErr nil", err)
 		}
@@ -94,7 +94,7 @@ func TestReadAndStore(t *testing.T) {
 			sink:       sink,
 		}
 
-		err := m.readAndStore()
+		err := m.readAndStore(t.Context())
 		if err == nil {
 			t.Fatal("readAndStore() error = nil, wantErr not nil")
 		}
@@ -118,7 +118,7 @@ func TestReadAndStore(t *testing.T) {
 			sink:       sink,
 		}
 
-		err := m.readAndStore()
+		err := m.readAndStore(t.Context())
 		if err == nil {
 			t.Fatal("readAndStore() error = nil, wantErr not nil")
 		}

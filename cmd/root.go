@@ -23,10 +23,17 @@ var rootCmd = &cobra.Command{
 		DisableDefaultCmd: true,
 	},
 	Run: func(cmd *cobra.Command, args []string) {
+		cfg, err := config.Read("wattsup.json")
+		if err != nil {
+			log.WithError(err).Error("Invalid wattsup.json")
+			os.Exit(1)
+		}
+		if check, _ := cmd.Flags().GetBool("check-config"); check {
+			log.Info("Configuration valid")
+			return
+		}
+
 		ctx := setupSignalHandler()
-
-		cfg := config.GetConfig()
-
 		log.Info("⚡⚡⚡ Starting WattsUp ⚡⚡⚡")
 
 		store, err := buffer.OpenWithMaxMemoryRows(cfg.Buffer.Path, cfg.Buffer.MaxMemoryRows)
@@ -62,7 +69,7 @@ var rootCmd = &cobra.Command{
 			log.WithField("device", device).Infof("Starting monitor for device: %s", device.Name)
 
 			client := monitor.NewModbusClient(device.File, device.ID)
-			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store)
+			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store, cfg.RegisterGroups...)
 			if err != nil {
 				log.WithError(err).WithField("device", device.Name).Error("Failed to create monitor")
 				continue
@@ -94,6 +101,7 @@ func Execute() {
 func init() {
 	rootCmd.SetHelpCommand(&cobra.Command{Hidden: true})
 
+	rootCmd.Flags().Bool("check-config", false, "validate wattsup.json without connecting to devices or opening the buffer")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "enable verbose output")
 	viper.BindPFlag("verbose", rootCmd.PersistentFlags().Lookup("verbose"))
 
