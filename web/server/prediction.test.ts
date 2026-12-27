@@ -401,13 +401,59 @@ test('alternating idle and discharge readings cannot establish both sessions', (
   }
 })
 
+test.each([1350, 5000])(
+  'idle readings can change the net direction at %i ms cadence',
+  (cadence) => {
+    const watts = [-2000, -2000, -2000, 0, -2000, 9000]
+    const predict = timeline(
+      midnight + 12 * hour,
+      (age) => {
+        const battery = watts[Math.round((age * 1000) / cadence) % watts.length]
+        return { solar: 5000, grid: 0, home: 5000 + battery, battery, soc: 88 }
+      },
+      '1h',
+      cadence,
+    )
+
+    // Each cycle discharges more than it charges, despite the latest sample.
+    expect(predict()).not.toHaveProperty('hoursRemaining')
+  },
+)
+
+test.each([1350, 5000])(
+  'idle periods reduce the projected discharge at %i ms cadence',
+  (cadence) => {
+    const watts = [4800, 4800, 4800, 0]
+    const predict = timeline(
+      start - 4 * hour,
+      (age) => {
+        const battery = watts[Math.round((age * 1000) / cadence) % watts.length]
+        return { solar: 0, grid: 50, home: 50 + battery, battery, soc: 96 }
+      },
+      '1h',
+      cadence,
+    )
+
+    expect(predict()).toMatchObject({
+      state: 'discharging',
+      averagePowerKw: expect.closeTo(3.6, 1),
+      gridCharge: {
+        startsAt: start,
+        projectedSoc: expect.closeTo(86.6, 1),
+        expected: 'no',
+        requiredChargeKwh: 0,
+      },
+    })
+  },
+)
+
 test('an isolated reading inside the deadband does not restart a discharge', () => {
   const predict = timeline(evening, (age) =>
     age === 5 ? { ...discharge, battery: -1 } : discharge,
   )
   expect(predict()).toMatchObject({
-    averagePowerKw: expect.closeTo(3.84),
-    gridCharge: { projectedSoc: expect.closeTo(81) },
+    averagePowerKw: expect.closeTo(3.7961255, 6),
+    gridCharge: { projectedSoc: expect.closeTo(81.0571) },
   })
 })
 
@@ -418,7 +464,11 @@ test('sessions bridge a short pause but require new observations after a longer 
       timeline(midnight, (age) => (age >= 10 && age <= end ? interrupted : charge))()
 
     // Five-second samples put 15s or 20s between the qualifying readings.
-    expect(resume(15)).toMatchObject({ targetSoc: 85, averagePowerKw: expect.closeTo(-18.6) })
+    const expectedKw = interrupted === pause ? -18.18237 : -18.6
+    expect(resume(15)).toMatchObject({
+      targetSoc: 85,
+      averagePowerKw: expect.closeTo(expectedKw, 5),
+    })
     expect(resume(20)).not.toHaveProperty('hoursRemaining')
   }
 })

@@ -397,12 +397,13 @@ export function createHistory(timeZone: string) {
       }
 
       if (!accepted) {
+        if (!total.first || !Number.isFinite(row.battery)) continue
         const sign = direction(row.battery)
-        if (!total.first || !sign || sign === direction(total.first.watts)) continue
+        if (sign !== 0 && sign === direction(total.first.watts)) continue
 
         // A steady run has replaced cycling once it lasts longer than
         // the preceding cycle. Keep an isolated spike in the integral.
-        if (latestRun && latestRun.coveredMs >= minimumSessionMs) {
+        if (sign !== 0 && latestRun && latestRun.coveredMs >= minimumSessionMs) {
           const cycleMs = total.coveredMs - latestRun.coveredMs
           if (latestRun.coveredMs > cycleMs) {
             total = latestRun
@@ -413,10 +414,12 @@ export function createHistory(timeZone: string) {
         continue
       }
 
-      // Only integrate reversals bracketed by two matches within maxGap.
-      // An unconfirmed tail belongs to the previous session.
+      // Integrate pauses and reversals only between matches within maxGap.
+      // Only a reversal marks a possible boundary with the preceding run.
       if (pending.length) {
-        latestRun ??= { ...total }
+        if (!latestRun && pending.some((sample) => direction(sample.watts) !== 0)) {
+          latestRun = { ...total }
+        }
         for (const sample of pending) prependBatterySample(total, sample)
         pending.length = 0
       }

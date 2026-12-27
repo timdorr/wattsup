@@ -119,3 +119,27 @@ test('a recent charge trend cannot override net discharge in a continuing sessio
   expect(rate.weightedPowerW).toBeLessThan(-100)
   expect(rate.established).toBe(false)
 })
+
+test('idle samples on either side of a reversal preserve the full session', () => {
+  const history = createHistory('UTC')
+  const end = 120_000
+  const wattsByAge = new Map([
+    [40, 50],
+    [60, -2400],
+    [80, -75],
+  ])
+  history.record(
+    Array.from({ length: 25 }, (_, i) => ({
+      ...frame(end - i * 5000),
+      battery: wattsByAge.get(i * 5) ?? 3000,
+    })),
+  )
+
+  const discharge = (row: Reading) => row.battery !== null && row.battery > 100
+  const run = history.session(0, end, 3_600_000, discharge, 100)
+  const { batteryEnergy } = history.summary(end)
+  expect(run.established).toBe(true)
+  expect(run.coveredMs).toBe(end)
+  expect(run.wattHours).toBeCloseTo(batteryEnergy.wattHours, 6)
+  expect(run.weightedPowerW).toBeCloseTo(batteryEnergy.weightedPowerW, 6)
+})
