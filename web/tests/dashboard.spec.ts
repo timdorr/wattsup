@@ -105,11 +105,26 @@ test.describe('overnight readback', () => {
       }
 
       send(schedule, { state: 'unavailable' })
-      await expect(target).toContainText('85%')
+      await expect(target).toHaveAccessibleName('Overnight target 85%')
+      await expect(target).toHaveText('85%', { useInnerText: true })
       await target.focus()
       await expect(details).toContainText('11:15 PM – 7 AM')
       await page.keyboard.press('Escape')
       await expect(details).toBeHidden()
+
+      const startsAt = new Date(initial.now).setUTCHours(23, 0, 0, 0)
+      send(
+        { ...schedule, startMinute: 23 * 60 },
+        {
+          state: 'discharging',
+          targetSoc: 20,
+          averagePowerKw: 6,
+          remainingKwh: 54,
+          hoursRemaining: 9,
+          gridCharge: { startsAt, projectedSoc: 20, marginHours: -1.5 },
+        },
+      )
+      await expect(page.getByText('20% at 11p (1:30 short)')).toBeVisible()
 
       send(
         { ...schedule, targetSoc: 95 },

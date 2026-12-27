@@ -163,7 +163,21 @@ test('near-idle evenings project the current SOC only with adequate coverage and
   ).toEqual({ state: 'unavailable' })
   expect(fixture(evening, idle, { ...idle, soc: 92 }, 20)()).toEqual({ state: 'holding' })
   expect(fixture(evening, { ...idle, solar: 3500 })()).toEqual({ state: 'holding' })
-  expect(fixture(evening, { ...discharge, solar: 3500 })()?.gridCharge).toBeUndefined()
+})
+
+test('solar production still allows a net discharge projection to the next window', () => {
+  const netDischarge = { ...discharge, home: 7440, solar: 3500 }
+
+  for (const previous of [netDischarge, solar]) {
+    const predict = fixture(evening, netDischarge, previous, 60)
+    expect(predict()?.gridCharge).toEqual({
+      startsAt: start,
+      projectedSoc: expect.closeTo(81),
+      marginHours: expect.closeTo(24.4),
+    })
+  }
+
+  expect(fixture(evening, solar)()?.gridCharge).toBeUndefined()
 })
 
 test('an overnight target uses measured charging power and the actual SOC timestamp', () => {

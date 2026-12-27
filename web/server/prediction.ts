@@ -92,7 +92,7 @@ export function createPredictor(timeZone: string, battery: Site['battery'], sess
     if (!capacityKwh) return null
 
     const { now, reading, grid, staleMs, overnight, batteryEnergy, windowMs, soc } = input
-    const normal = predictBattery(battery, soc, batteryEnergy, windowMs)
+    let normal = predictBattery(battery, soc, batteryEnergy, windowMs)
     if (!overnight) {
       if (!gridCharging || !reading) return normal
 
@@ -174,11 +174,16 @@ export function createPredictor(timeZone: string, battery: Site['battery'], sess
       )
       if (rate.coveredMs < minimumSessionMs) return { state: 'unavailable' }
 
-      return moving(capacityKwh, soc, rate.weightedPowerW, battery.minimumSoc)
+      normal = moving(capacityKwh, soc, rate.weightedPowerW, battery.minimumSoc)
     }
 
     if (!permitted || !window || window.active) return normal
-    if (reading.solar === null || reading.solar > deadbandW) return normal
+
+    // Project measured net discharge even while PV supplies some of the load.
+    // Save the initial grid top-up estimate for when generation has subsided.
+    if (reading.solar === null || reading.solar > deadbandW) {
+      return compareWithWindow(normal, reading, window.startsAt, capacityKwh)
+    }
 
     // A weighted average near zero can also be a brief change of direction.
     // Project a flat line only after observing steady power and SOC.

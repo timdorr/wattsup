@@ -25,14 +25,16 @@ interface Props {
   clock: Intl.DateTimeFormat
 }
 
-function duration(hours: number) {
-  if (hours === 0) return '0m'
+function duration(hours: number, compact = false) {
+  if (hours === 0) return compact ? '0:00' : '0m'
   if (hours < 1 / 60) return '<1m'
 
   const minutes = Math.round(hours * 60)
   const whole = Math.floor(minutes / 60)
+  const rest = String(minutes % 60).padStart(2, '0')
+  if (compact && whole < 100) return `${whole}:${rest}`
   if (minutes < 60) return minutes + 'm'
-  if (whole < 100) return `${whole}h ${String(minutes % 60).padStart(2, '0')}m`
+  if (whole < 100) return `${whole}h ${rest}m`
 
   const rounded = Math.round(hours)
   return `${Math.floor(rounded / 24)}d ${rounded % 24}h`
@@ -47,12 +49,15 @@ function windowEstimate(
   const level = Math.round(projectedSoc) + '%'
   const enough = marginHours === null || marginHours >= 0
   const margin = marginHours === null ? null : duration(Math.abs(marginHours))
+  let label = `${level} at ${shortTime}`
   let description = `${level} at ${time}.`
-  if (margin) {
+
+  if (marginHours !== null) {
+    label += ` (${duration(Math.abs(marginHours), true)} ${enough ? 'left' : 'short'})`
     description += ` ${margin} ${enough ? 'left above reserve' : 'short of grid charging'}.`
   }
 
-  return { time, level, margin, enough, description, label: `${level} at ${shortTime}` }
+  return { time, level, margin, enough, description, label }
 }
 
 type Moving = Extract<BatteryPrediction, { hoursRemaining: number }>
@@ -63,7 +68,7 @@ interface Estimate {
   note?: string
 }
 
-function movingEstimate(prediction: Moving, { soc, range, clock }: Props) {
+function movingEstimate(prediction: Moving, { soc, range, clock, sidebar }: Props) {
   const rows: string[][] = []
   let note: string | undefined
   const charging = prediction.state === 'charging'
@@ -72,7 +77,8 @@ function movingEstimate(prediction: Moving, { soc, range, clock }: Props) {
     charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
   const target = session ? 'target' : destination
   const remaining = duration(prediction.hoursRemaining)
-  const label = `${remaining} to ${target}`
+  const compact = sidebar && prediction.gridCharge
+  const label = `${compact ? duration(prediction.hoursRemaining, true) : remaining} to ${target}`
 
   rows.push([
     session
@@ -150,7 +156,8 @@ export function Prediction(props: Props) {
   const { prediction, sidebar } = props
   const { label, rows, comparison, note } = estimate(props)
   const { state } = prediction
-  const style = 'flex h-42 items-center text-caption narrow:h-88 max-[350px]:text-scale'
+  const size = sidebar && comparison ? 'text-badge narrow:text-caption' : 'text-caption'
+  const style = `flex h-42 items-center narrow:h-88 max-[380px]:text-scale ${size}`
 
   if (!rows.length) {
     const reached = state === 'reached'
