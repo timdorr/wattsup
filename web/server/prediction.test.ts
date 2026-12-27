@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 
 import type { Grid, Reading, Values } from '../app/model'
+import { predictionRange, rangeSpec, type RangeKey } from '../app/ranges'
 
 import { chargingWindow } from './chargingWindow'
 import { createHistory } from './history'
@@ -46,25 +47,34 @@ const schedule = {
 const discharge = { soc: 86, battery: 3840, home: 3940, solar: 0, grid: 100 }
 const charge = { soc: 62, battery: -18_600, home: 4000, solar: 0, grid: 22_600 }
 const solar = { soc: 85, battery: -5000, home: 4000, solar: 9000, grid: 0 }
+const idle = { soc: 88, battery: 0, home: 4000, solar: 0, grid: 4000 }
+const highLoad = { ...discharge, battery: 6000, home: 6100 }
 
 // Run the same aligned frames through the rolling history and session estimates.
-function fixture(now: number, values: Values, previous = values, seconds = 3600) {
+function timeline(
+  now: number,
+  sample: (secondsAgo: number) => Values | null,
+  range: RangeKey = '1h',
+) {
   const history = createHistory(zone)
+  const { windowMs } = rangeSpec(predictionRange(range))
   const rows: Reading[] = []
-  for (let i = 3600; i >= 0; i -= 5) {
-    rows.push({ at: now - i * 1000, ...(i <= seconds ? values : previous) })
+  for (let i = windowMs / 1000; i >= 0; i -= 5) {
+    const values = sample(i)
+    if (values) rows.push({ at: now - i * 1000, ...values })
   }
+
   history.record(rows)
 
   const predict = createPredictor(zone, battery, history.session)
   const reading = rows.at(-1)!
-  const { batteryEnergy } = history.summary(now)
+  const { batteryEnergy } = history.summary(now, range)
   const defaults = {
     now,
     reading,
     grid,
     batteryEnergy,
-    windowMs: hour,
+    windowMs,
     staleMs: 8000,
     soc: reading.soc,
     overnight: schedule,
@@ -72,6 +82,16 @@ function fixture(now: number, values: Values, previous = values, seconds = 3600)
 
   return (overrides: Partial<Parameters<typeof predict>[0]> = {}) =>
     predict({ ...defaults, ...overrides })
+}
+
+function fixture(
+  now: number,
+  values: Values,
+  previous = values,
+  seconds = 3600,
+  range: RangeKey = '1h',
+) {
+  return timeline(now, (age) => (age <= seconds ? values : previous), range)
 }
 
 test('matches minute boundaries and updates the cached local window across midnight', () => {
@@ -152,8 +172,8 @@ test('remaining runtime can fall short while projected SOC stays at reserve', ()
 })
 
 test('near-idle evenings project the current SOC only with adequate coverage and low generation', () => {
-  const idle = { ...discharge, soc: 90, battery: 20 }
-  const predict = fixture(evening, idle)
+  const steady = { ...idle, soc: 90, battery: 20 }
+  const predict = fixture(evening, steady)
   expect(predict()).toMatchObject({
     state: 'holding',
     gridCharge: { projectedSoc: 90, marginHours: null, expected: 'no', requiredChargeKwh: 0 },
@@ -161,8 +181,8 @@ test('near-idle evenings project the current SOC only with adequate coverage and
   expect(
     predict({ batteryEnergy: { coveredMs: 0.89 * hour, weightedPowerW: 20, wattHours: 17.8 } }),
   ).toEqual({ state: 'unavailable' })
-  expect(fixture(evening, idle, { ...idle, soc: 92 }, 20)()).toEqual({ state: 'holding' })
-  expect(fixture(evening, { ...idle, solar: 3500 })()).toEqual({ state: 'holding' })
+  expect(fixture(evening, steady, { ...steady, soc: 92 }, 20)()).toEqual({ state: 'holding' })
+  expect(fixture(evening, { ...steady, solar: 3500 })()).toEqual({ state: 'holding' })
 })
 
 test('solar production still allows a net discharge projection to the next window', () => {
@@ -178,6 +198,169 @@ test('solar production still allows a net discharge projection to the next windo
   }
 
   expect(fixture(evening, solar)()?.gridCharge).toBeUndefined()
+})
+
+test.each(['5m', '1h', '6h'] as const)(
+  'direction changes stay independent of the old %s average',
+  (range) => {
+    const eveningLoad = { ...discharge, soc: 88 }
+    const fullWindow = rangeSpec(range).windowMs / 1000
+    const durations = [20, 30, 60, 345, 355, 370, 600, 1200, fullWindow]
+    for (const seconds of durations) {
+      const draining = fixture(evening, eveningLoad, solar, seconds, range)()
+      const charging = fixture(evening, solar, eveningLoad, seconds, range)()
+      if (seconds < 30) {
+        expect.soft(draining).not.toHaveProperty('hoursRemaining')
+        expect.soft(charging).not.toHaveProperty('hoursRemaining')
+        continue
+      }
+
+      expect.soft(draining, `${seconds}s into discharge`).toMatchObject({
+        state: 'discharging',
+        averagePowerKw: expect.closeTo(3.84),
+        targetSoc: 20,
+        gridCharge: {
+          projectedSoc: expect.closeTo(83),
+          marginHours: expect.closeTo(25.2),
+          expected: 'yes',
+          requiredChargeKwh: expect.closeTo(3.072),
+        },
+      })
+      expect.soft(charging, `${seconds}s into solar`).toMatchObject({
+        state: 'charging',
+        averagePowerKw: expect.closeTo(-5),
+        targetSoc: 100,
+      })
+    }
+  },
+)
+
+test('rounded SOC can change during a session without masking a reversal', () => {
+  for (const [recent, prior] of [
+    [discharge, solar],
+    [solar, discharge],
+  ]) {
+    // Work backwards from 88% after 20 minutes in the new direction.
+    const predict = timeline(evening, (age) => {
+      const seconds = Math.min(age, 1200)
+      const kwh = (recent.battery * seconds + prior.battery * (age - seconds)) / 3_600_000
+      const soc = Math.round(88 + (kwh / 153.6) * 100)
+      return { ...(age <= 1200 ? recent : prior), soc }
+    })
+    expect(predict()).toMatchObject({
+      averagePowerKw: expect.closeTo(recent.battery / 1000),
+      targetSoc: recent.battery > 0 ? 20 : 100,
+    })
+  }
+})
+
+test('a long chart keeps the six-hour rate while short windows emphasize recent changes', () => {
+  const recent = (age: number) => (age <= 1800 ? discharge : highLoad)
+  const forecast = (range: RangeKey) => timeline(evening, recent, range)()
+  expect(forecast('5m')).toMatchObject({ averagePowerKw: expect.closeTo(3.84) })
+
+  const long = forecast('6h')
+  expect(long).toMatchObject({ averagePowerKw: expect.closeTo(4.92, 2) })
+  expect(forecast('30d')).toEqual(long)
+})
+
+test.each([-1, 0, 1])(
+  'stable %i W replaces earlier charge and discharge rates only after a measured hold',
+  (watts) => {
+    for (const prior of [highLoad, solar, charge]) {
+      for (const soc of [88, 82]) {
+        const steady = { ...idle, soc, battery: watts }
+        const pending = fixture(evening, steady, { ...prior, soc }, 20)()
+        expect(pending?.state).not.toBe('holding')
+        expect(pending?.gridCharge).toBeUndefined()
+
+        expect(fixture(evening, steady, { ...prior, soc }, 60)()).toMatchObject({
+          state: 'holding',
+          gridCharge: {
+            projectedSoc: soc,
+            marginHours: null,
+            expected: soc > 85 ? 'no' : 'yes',
+          },
+        })
+      }
+    }
+  },
+)
+
+test.each(['5m', '1h', '6h'] as const)('idle transitions respect the %s range', (range) => {
+  for (const moving of [discharge, solar]) {
+    const fullWindow = rangeSpec(range).windowMs / 1000
+    for (const seconds of [0, 20, 30, 60, 345, 355, 370, 600, 1200, fullWindow]) {
+      const starting = fixture(evening, moving, idle, seconds, range)()
+      const stopping = fixture(evening, idle, moving, seconds, range)()
+      if (seconds < 30) {
+        expect(starting).not.toHaveProperty('hoursRemaining')
+        expect(stopping?.state).not.toBe('holding')
+        expect(stopping?.gridCharge).toBeUndefined()
+        continue
+      }
+
+      expect(starting).toMatchObject({
+        averagePowerKw: expect.closeTo(moving.battery / 1000),
+        targetSoc: moving.battery > 0 ? 20 : 100,
+      })
+      expect(stopping).toMatchObject({
+        state: 'holding',
+        gridCharge: { projectedSoc: 88, expected: 'no', requiredChargeKwh: 0 },
+      })
+    }
+  }
+})
+
+test.each([84, 85, 86])('a steady %i%% retains the target uncertainty band', (soc) => {
+  const predict = fixture(evening, { ...idle, soc }, highLoad, 60)
+  expect(predict()?.gridCharge).toMatchObject({
+    projectedSoc: soc,
+    expected: 'near',
+    requiredChargeKwh: expect.closeTo(Math.max(0, 85 - soc) * 1.536),
+  })
+})
+
+test('brief fluctuations and a one-point rounding change can still represent a steady SOC', () => {
+  const predict = timeline(evening, (age) => {
+    if (age > 60) return { ...discharge, soc: 89 }
+    return { ...idle, soc: age >= 20 ? 89 : 88, battery: age % 10 === 0 ? -80 : 80 }
+  })
+  expect(predict()).toMatchObject({
+    state: 'holding',
+    gridCharge: { projectedSoc: 88, expected: 'no' },
+  })
+})
+
+test('alternating idle and discharge readings cannot establish both sessions', () => {
+  for (const offset of [0, 5]) {
+    const predict = timeline(evening, (age) =>
+      (age + offset) % 10 === 0 ? idle : { ...discharge, soc: idle.soc },
+    )
+    expect(predict()).toEqual({ state: 'unavailable' })
+  }
+})
+
+test('an isolated reading inside the deadband does not restart a discharge', () => {
+  const predict = timeline(evening, (age) =>
+    age === 5 ? { ...discharge, battery: -1 } : discharge,
+  )
+  expect(predict()).toMatchObject({
+    averagePowerKw: expect.closeTo(3.84),
+    gridCharge: { projectedSoc: expect.closeTo(81) },
+  })
+})
+
+test('sessions bridge a short pause but require new observations after a longer break', () => {
+  const pause = { ...idle, soc: charge.soc }
+  for (const interrupted of [pause, { ...charge, battery: null }, null]) {
+    const resume = (end: number) =>
+      timeline(midnight, (age) => (age >= 10 && age <= end ? interrupted : charge))()
+
+    // Five-second samples put 15s or 20s between the qualifying readings.
+    expect(resume(15)).toMatchObject({ targetSoc: 85, averagePowerKw: expect.closeTo(-18.6) })
+    expect(resume(20)).not.toHaveProperty('hoursRemaining')
+  }
 })
 
 test('an overnight target uses measured charging power and the actual SOC timestamp', () => {
@@ -282,6 +465,44 @@ test('solar charging goes to full regardless of the AC target, including at sunr
   }
 })
 
+test('solar at dawn sheds the overnight rate even when the schedule is uncertain', () => {
+  const predict = fixture(midnight + 6 * hour, solar, charge, 40)
+  const starting = fixture(midnight + 6 * hour, solar, charge, 20)
+  for (const overnight of [
+    schedule,
+    { ...schedule, permitted: false },
+    { state: 'stale' },
+    { state: 'uncertain' },
+    { state: 'unavailable' },
+  ] as const) {
+    expect(starting({ overnight })).toEqual({ state: 'calculating' })
+    expect(predict({ overnight })).toMatchObject({
+      state: 'charging',
+      averagePowerKw: -5,
+      targetSoc: 100,
+      hoursRemaining: expect.closeTo(4.608),
+    })
+  }
+})
+
+test('at dawn only a clear solar surplus warrants a projection to full', () => {
+  const now = midnight + 6.75 * hour
+  const importing = { soc: 65, battery: -2500, solar: 3000, home: 6000, grid: 5500 }
+  expect(fixture(now, importing)()).toMatchObject({
+    state: 'charging',
+    averagePowerKw: -2.5,
+    targetSoc: 85,
+    remainingKwh: expect.closeTo(30.72),
+    overnight: { late: true },
+  })
+  const mixed = { ...importing, solar: 7000, grid: 1500 }
+  expect(fixture(now, mixed)()).toMatchObject({ targetSoc: 85, overnight: { late: true } })
+  expect(fixture(now, { ...mixed, grid: 100 })()).not.toHaveProperty('hoursRemaining')
+
+  const surplus = { ...importing, solar: 9000, grid: -500 }
+  expect(fixture(now, surplus)()).toMatchObject({ targetSoc: 100, averagePowerKw: -2.5 })
+})
+
 test('missing, uncertain, disabled and stale settings never assume a full AC charge', () => {
   const eveningForecast = fixture(evening, discharge)
   const active = fixture(midnight, charge)
@@ -318,6 +539,38 @@ test('outages and stale measurements suppress AC estimates while preserving obse
     state: 'unavailable',
   })
   expect(active({ soc: null })).toEqual({ state: 'unavailable' })
+})
+
+test('AC charging after a grid outage uses only the recovered rate and the latest target', () => {
+  const resumed = { ...charge, battery: -9000, grid: 13_000 }
+  const island = { ...discharge, soc: charge.soc, home: 3840, grid: 0 }
+  const restored = (seconds: number) =>
+    timeline(midnight, (age) => {
+      if (age <= seconds) return resumed
+      return age <= seconds + 60 ? island : charge
+    })
+
+  // The outage monitor can see a brief interruption between aligned frames.
+  const recovered = {
+    ...grid,
+    outages: [{ start: midnight - 35_000, end: midnight - 20_000 }],
+  }
+  expect(fixture(midnight, charge)({ grid: recovered })).toEqual({ state: 'calculating' })
+  expect(restored(20)()).not.toHaveProperty('hoursRemaining')
+  const predict = restored(40)
+  expect(predict()).toMatchObject({ averagePowerKw: -9, targetSoc: 85 })
+  expect(predict({ overnight: { ...schedule, targetSoc: 95 } })).toMatchObject({
+    averagePowerKw: -9,
+    targetSoc: 95,
+    remainingKwh: expect.closeTo(50.688),
+  })
+})
+
+test('a short well-sampled session cannot hide insufficient overall coverage', () => {
+  for (const values of [discharge, solar, idle]) {
+    const forecast = timeline(evening, (age) => (age <= 90 ? values : null))
+    expect(forecast()).toEqual({ state: 'unavailable' })
+  }
 })
 
 test('legacy profiles keep the static reserve comparison and charge toward maximum', () => {

@@ -17,6 +17,18 @@ import {
   prependBatterySample,
 } from './batteryEnergy'
 
+const minimumSessionMs = 30_000
+
+// null means a missing measurement cannot confirm or contradict this mode.
+type SessionFilter = (row: Reading) => boolean | null
+
+interface CachedSession {
+  start: number
+  end: number
+  accepts: SessionFilter
+  energy: BatteryEnergy & { established: boolean; minSoc: number; maxSoc: number }
+}
+
 export const block = 5 * 60_000
 const hour = 3_600_000
 
@@ -181,6 +193,7 @@ export function createHistory(timeZone: string) {
   const totals = new Map<number, { energy: Today; power: PowerPoint }>()
   const closed = new Map<number, Bucket>()
   const batteryBlocks = new Map<number, Map<number, BatteryBlock>>()
+  const sessions = new Map<number, CachedSession>()
   const projections = new Map<RangeKey, { end: number; energy: BatteryEnergy }>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
@@ -194,7 +207,10 @@ export function createHistory(timeZone: string) {
 
   function record(rows: Reading[]) {
     // A backfill can change the average without moving the window.
-    if (rows.length) projections.clear()
+    if (rows.length) {
+      projections.clear()
+      sessions.clear()
+    }
 
     for (const row of rows) {
       const second = floor(row.at, 1000)
@@ -331,16 +347,21 @@ export function createHistory(timeZone: string) {
     return energy
   }
 
-  // Restrict a transition estimate to the current uninterrupted run. Keep
+  // Restrict the estimate to the current uninterrupted run. Keep
   // the selected range's decay and use each battery timestamp only once.
-  function session(
-    from: number,
-    end: number,
-    windowMs: number,
-    accepts: (row: Reading) => boolean | null,
-  ) {
+  function session(from: number, end: number, windowMs: number, accepts: SessionFilter) {
     const start = Math.max(from, end - windowMs)
+    const cached = sessions.get(windowMs)
+    if (cached?.start === start && cached.end === end && cached.accepts === accepts) {
+      return cached.energy
+    }
+
     const total = emptyBatteryBlock(end, windowMs)
+    let previousAt = Infinity
+    let recent = 0
+    let matching = 0
+    let minSoc = Infinity
+    let maxSoc = -Infinity
 
     for (let time = floor(end, 1000); time >= floor(start, 1000); time -= 1000) {
       const last = total.first?.at ?? end
@@ -350,17 +371,34 @@ export function createHistory(timeZone: string) {
 
       const at = row.batteryAt ?? row.at
       if (at < start || last - at > maxGap) break
-      if (total.first && at >= last) continue
+      if (at >= previousAt) continue
+      previousAt = at
 
-      // Incomplete frames are gaps. A measured change ends this run.
       const accepted = accepts(row)
       if (accepted === null) continue
-      if (!accepted) break
+      if (end - at <= minimumSessionMs) {
+        recent++
+        if (accepted) matching++
+      }
 
+      // Brief pauses can be bridged only within maxGap of the last match.
+      if (!accepted) continue
+
+      if (row.soc !== null) {
+        minSoc = Math.min(minSoc, row.soc)
+        maxSoc = Math.max(maxSoc, row.soc)
+      }
       prependBatterySample(total, { at, watts: row.battery })
     }
 
-    return total
+    const { weightedPowerW, wattHours, coveredMs } = total
+
+    // Alternating modes might each have gaps below maxGap. Require the
+    // measured mode to account for at least two thirds of recent samples.
+    const established = coveredMs >= minimumSessionMs && matching >= (2 * recent) / 3
+    const energy = { weightedPowerW, wattHours, coveredMs, established, minSoc, maxSoc }
+    sessions.set(windowMs, { start, end, accepts, energy })
+    return energy
   }
 
   function expire(now: number) {

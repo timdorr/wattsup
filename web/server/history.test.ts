@@ -54,3 +54,19 @@ test('flags incomplete coverage and repairs old gaps without replacing newer sam
   expect(repaired.today.incomplete).toBe(false)
   expect(repaired.history.at(-1)?.grid).toBe(0)
 })
+
+test('viewers share a session until a repair changes its measurements', () => {
+  const history = createHistory('UTC')
+  history.record([frame(0), frame(10_000), frame(20_000), frame(30_000)])
+
+  const charging = (row: Reading) => row.battery !== null && row.battery < 0
+  const rate = () => history.session(0, 30_000, 300_000, charging)
+  const initial = rate()
+  expect(initial.coveredMs).toBe(30_000)
+  expect(rate()).toBe(initial)
+
+  history.record([{ ...frame(15_000), battery: -5000 }])
+  expect(rate().weightedPowerW).toBeLessThan(initial.weightedPowerW)
+  expect(history.session(10_000, 30_000, 300_000, charging).coveredMs).toBe(20_000)
+  expect(history.session(0, 30_000, 300_000, () => false).coveredMs).toBe(0)
+})

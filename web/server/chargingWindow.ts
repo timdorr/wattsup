@@ -7,7 +7,7 @@ type Schedule = Pick<ChargingSchedule, 'startMinute' | 'endMinute'>
 
 type Window =
   | { active: true; startsAt: number; endsAt: number }
-  | { active: false; startsAt: number; previousEnd: number }
+  | { active: false; startsAt: number }
 
 export function chargingWindow(timeZone: string) {
   const clock = new Intl.DateTimeFormat('en-US', {
@@ -53,12 +53,12 @@ export function chargingWindow(timeZone: string) {
     }
 
     const until = boundary(minute)
-    const since = boundary(-minute)
+    const since = inside ? boundary(-minute) : until
     if (until === null || since === null) return null
 
     const window: Window = inside
       ? { active: true, startsAt: since, endsAt: until }
-      : { active: false, startsAt: until, previousEnd: since }
+      : { active: false, startsAt: until }
     cached = { startMinute, endMinute, from, until, window }
     return window
   }
@@ -88,8 +88,6 @@ export function compareWithWindow(
   let projectedSoc = reading.soc
   let marginHours = null
   if (prediction.state === 'discharging') {
-    if (reading.battery === null || reading.battery <= 0) return prediction
-
     const { hoursRemaining, targetSoc: reserve } = prediction
     marginHours = hoursRemaining - (startsAt - measuredAt) / hour
 
