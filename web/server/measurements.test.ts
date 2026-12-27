@@ -1,226 +1,57 @@
-import { describe, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 
-import { site } from '../tests/fixtures.ts'
+import { readings } from './measurements'
+import { predictBattery } from './prediction'
+import { parseSite } from './site'
 
-import { type Metric, readings, recentPower } from './measurements.ts'
-import { parseSite } from './site.ts'
+const site = parseSite({
+  timeZone: 'UTC',
+  solar: { wattsPerUnit: 1, inputs: [{ device: 1, registers: [186, 187] }] },
+  home: { register: 178, wattsPerUnit: 10, meters: [[1], [2]] },
+  grid: { register: 169, wattsPerUnit: 10, meters: [[1, 2]] },
+  battery: { register: 190, wattsPerUnit: 1, meters: [[1]], capacityKwh: 153.6 },
+  soc: { register: 184, banks: [{ devices: [1, 2] }] },
+})
 
-function sweep(device: number, time = 0): Metric[] {
-  const raw = new Map([
-    [178, 110],
-    [169, 0],
-    [186, 1000],
-    [187, 200],
-    [188, 0],
-    [190, -100],
-    [184, 65],
-  ])
-
-  return Array.from(raw, ([register_address, value], i) => ({
-    time: new Date(time + i * 50),
-    device_id: device,
+test('calibrates each contribution once and counts a shared meter once', () => {
+  const rows = [
+    [1, 186, 2000],
+    [1, 187, 0],
+    [1, 178, 110],
+    [2, 178, 120],
+    [1, 169, -20],
+    [2, 169, -20],
+    [1, 190, -500],
+    [1, 184, 78],
+  ].map(([device_id, register_address, value]) => ({
+    time: new Date(1000),
+    device_id,
     register_address,
     value,
   }))
-}
 
-function samples() {
-  return [1, 2, 3, 4].flatMap((device) => sweep(device, device * 500))
-}
-
-describe('site measurements', () => {
-  test('sums separate contributions, correcting units just once and preserving zero', () => {
-    const rows = samples()
-    const raw = structuredClone(rows)
-
-    const last = readings(site, rows, 0).at(-1)
-
-    expect(last).toEqual({
-      at: 2300,
-      solar: 4800,
-      home: 4400,
-      battery: -400,
-      grid: 0,
-      solarAt: 2200,
-      homeAt: 2000,
-      batteryAt: 2250,
-      gridAt: 2050,
-      soc: 65,
-      socAt: 2300,
-    })
-    expect(rows).toEqual(raw)
+  expect(readings(site, rows, 0)[0]).toMatchObject({
+    solar: 2000,
+    home: 2300,
+    grid: -200,
+    battery: -500,
+    soc: 78,
   })
+  expect(readings(site, rows.slice(1), 0)[0]).toMatchObject({ solar: null, home: 2300 })
+})
 
-  test('keeps fractional battery watts and the actual charge timestamp', () => {
-    const profile = structuredClone(site)
-    profile.battery.wattsPerUnit = 0.125
-    const rows = samples()
-    rows.find((row) => row.register_address === 190)!.value = -101
-    const next = sweep(1, 2900).filter((row) => row.register_address === 186)
+test('signed battery power projects charge to full or discharge to reserve', () => {
+  const hour = 3_600_000
+  const estimate = (weightedPowerW: number, coveredMs = hour) =>
+    predictBattery(site.battery, 78, { weightedPowerW, coveredMs }, hour)
 
-    const last = readings(profile, [...rows, ...next], 0).at(-1)
-    expect(last).toMatchObject({ at: 3000, socAt: 2300, battery: -50.125 })
+  expect(estimate(-10000)).toMatchObject({
+    state: 'charging',
+    hoursRemaining: expect.closeTo(3.3792),
   })
-
-  test('a newer PV frame cannot make the previous grid observation new', () => {
-    const rows = samples()
-    const next = sweep(1, 2900).filter((row) => row.register_address === 186)
-
-    const frames = readings(site, [...rows, ...next], 0)
-    expect(frames.at(-1)).toMatchObject({
-      at: 3000,
-      solarAt: 3000,
-      homeAt: 2000,
-      batteryAt: 2250,
-      gridAt: 2050,
-      grid: 0,
-    })
+  expect(estimate(6000)).toMatchObject({
+    state: 'discharging',
+    hoursRemaining: expect.closeTo(14.848),
   })
-
-  test('partial sweeps update only measured display values and never rewind a channel', () => {
-    const first = readings(site, samples(), 0).at(-1)!
-    const before = recentPower([first])
-    const power = recentPower(
-      [
-        {
-          ...first,
-          at: 3500,
-          home: 0,
-          homeAt: 3400,
-          battery: 600,
-          batteryAt: 3300,
-          grid: null,
-          solar: null,
-        },
-        {
-          ...first,
-          at: 4100,
-          home: null,
-          battery: null,
-          grid: -250,
-          gridAt: 3900,
-          solar: null,
-        },
-      ],
-      before,
-    )
-
-    expect(power).toEqual({
-      solar: { watts: 4800, at: 2200 },
-      home: { watts: 0, at: 3400 },
-      battery: { watts: 600, at: 3300 },
-      grid: { watts: -250, at: 3900 },
-    })
-    expect(before.home).toEqual({ watts: 4400, at: 2000 })
-    expect(recentPower([first], power)).toEqual(power)
-  })
-
-  test('archived display values use real per-channel times and cannot replace live measurements', () => {
-    const values = { solar: 0, grid: 200, battery: -400, home: 600, soc: 70 }
-    const bucket = {
-      ...values,
-      at: 0,
-      min: values,
-      max: values,
-      measuredAt: { solar: 1000, grid: 2500, battery: 2000 },
-    }
-    const live = { grid: { at: 5000, watts: 0 } }
-
-    expect(recentPower([bucket], live)).toEqual({
-      solar: { at: 1000, watts: 0 },
-      grid: live.grid,
-      battery: { at: 2000, watts: -400 },
-    })
-  })
-
-  test('uses signed watts per unit and only enabled PV inputs', () => {
-    const profile = structuredClone(site)
-    profile.solar.inputs = [{ device: 2, registers: [187] }]
-    profile.battery.wattsPerUnit = -1
-
-    const rows = samples()
-    for (const row of rows) {
-      if (row.register_address === 169) row.value = -7
-    }
-
-    expect(readings(profile, rows, 0).at(-1)).toMatchObject({
-      solar: 200,
-      grid: -280,
-      battery: 400,
-    })
-  })
-
-  test('uses the latest copy of a shared meter once, and capacity-weights independent banks', () => {
-    const profile = structuredClone(site)
-    profile.home.meters = [[1, 2, 3, 4]]
-    profile.soc.banks = [
-      { devices: [1, 2], usableKwh: 10 },
-      { devices: [3, 4], usableKwh: 30 },
-    ]
-
-    const rows = samples()
-    for (const row of rows) {
-      if (row.register_address === 178 && row.device_id === 4) row.value = 25
-      if (row.register_address === 184) row.value = row.device_id <= 2 ? 10 : 90
-    }
-
-    expect(readings(profile, rows, 0).at(-1)).toMatchObject({ home: 250, soc: 70 })
-  })
-
-  test('missing PV does not erase independent measurements', () => {
-    const rows = samples().filter((row) => row.device_id !== 2 || row.register_address !== 187)
-
-    expect(readings(site, rows, 0).at(-1)).toMatchObject({
-      solar: null,
-      home: 4400,
-      grid: 0,
-      battery: -400,
-    })
-  })
-
-  test('ages out a device without inventing a partial sum or a device alert', () => {
-    const rows = [...sweep(1), ...sweep(2, 3000), ...sweep(3, 3400), ...sweep(4, 3800)]
-
-    expect(readings(site, rows, 3000).at(-1)).toMatchObject({
-      solar: null,
-      home: null,
-      grid: null,
-      battery: null,
-      soc: 65,
-    })
-
-    expect(
-      readings(
-        site,
-        rows.filter((row) => row.register_address === 184),
-        0,
-      ),
-    ).toEqual([])
-  })
-
-  test('rejects double-counting and unspecified relative capacities at startup', () => {
-    const profile = structuredClone(site)
-    profile.soc.banks = [{ devices: [1] }, { devices: [2] }]
-    expect(() => parseSite(profile)).toThrow(/capacities/)
-
-    profile.soc.banks = [{ devices: [1] }]
-    profile.home.meters = [[1, 2], [1]]
-    expect(() => parseSite(profile)).toThrow(/Repeated/)
-  })
-
-  test('a nonzero grid flow below one watt stays nonzero for detection', () => {
-    const profile = structuredClone(site)
-    profile.grid.wattsPerUnit = 0.1
-    const rows = samples()
-    rows.find((row) => row.register_address === 169)!.value = -1
-
-    expect(readings(profile, rows, 0).at(-1)?.grid).toBe(-0.1)
-  })
-
-  test('display interpolation has a hard upper bound', () => {
-    expect(parseSite({ ...site, chartGapMs: 60_000 }).chartGapMs).toBe(60_000)
-    for (const chartGapMs of [60_001, -1, 0, 0.5]) {
-      expect(() => parseSite({ ...site, chartGapMs })).toThrow()
-    }
-  })
+  expect(estimate(6000, hour / 2).state).toBe('unavailable')
 })

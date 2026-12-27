@@ -9,8 +9,8 @@
     "start": "waypoint-server",
     "typegen": "waypoint typegen",
     "typecheck": "waypoint typegen --check && tsc",
-    "test": "vitest run",
-    "test:browser": "playwright test",
+    "test": "vitest run server",
+    "test:browser": "playwright test tests/",
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check"
