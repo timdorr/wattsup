@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
 
+import { site } from '../tests/fixtures.ts'
+
 import { chargeColor, defaultThresholds, powerColor } from '../thresholds.ts'
 
-import { parseSite, readSite } from './site.ts'
+import { parseSite } from './site.ts'
 
 describe('live reading colors', () => {
   // The signed boundary identifies the direction. Check the smaller magnitude
@@ -57,8 +59,6 @@ describe('live reading colors', () => {
 })
 
 describe('display preferences in the site profile', () => {
-  const site = readSite('site.example.json')
-
   test('older profiles and individual overrides keep the other defaults', () => {
     expect(site.thresholds).toEqual(defaultThresholds)
 

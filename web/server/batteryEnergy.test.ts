@@ -1,16 +1,17 @@
 import { expect, test } from 'vitest'
 
+import { site } from '../tests/fixtures.ts'
+
 import type { Reading } from '../model.ts'
 import { rangeSpec } from '../ranges.ts'
 
 import { addBatterySample, emptyBatteryBlock } from './batteryEnergy.ts'
 import { createHistory } from './history.ts'
 import { predictBattery } from './prediction.ts'
-import { readSite } from './site.ts'
 
 const minute = 60_000
 const hour = 60 * minute
-const { battery } = readSite('site.example.json')
+const { battery } = site
 
 function sample(at: number, watts: number): Reading {
   return {

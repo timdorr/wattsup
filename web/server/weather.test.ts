@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 
-import { parseSite, readSite, weatherUrl } from './site.ts'
+import { site } from '../tests/fixtures.ts'
 
-const site = readSite('site.example.json')
+import { parseSite, weatherUrl } from './site.ts'
 
 test('omitting weather leaves the map disabled', () => {
   const profile = { ...site }

@@ -4,7 +4,28 @@ import { addBatterySample, emptyBatteryBlock } from '../server/batteryEnergy.ts'
 import { chargingWindow, compareWithWindow } from '../server/chargingWindow.ts'
 import { recentPower } from '../server/measurements.ts'
 import { predictBattery } from '../server/prediction.ts'
-import { defaultThresholds } from '../thresholds.ts'
+import { parseSite } from '../server/site.ts'
+
+const devices = [1, 2, 3, 4]
+const meters = devices.map((device) => [device])
+
+export const site = parseSite({
+  timeZone: 'UTC',
+  solar: {
+    wattsPerUnit: 1,
+    inputs: devices.map((device) => ({ device, registers: [186, 187, 188] })),
+  },
+  home: { register: 178, wattsPerUnit: 10, meters },
+  grid: { register: 169, wattsPerUnit: 10, meters },
+  battery: {
+    register: 190,
+    wattsPerUnit: 1,
+    meters,
+    capacityKwh: 153.6,
+    gridCharging: { startHour: 23, endHour: 7 },
+  },
+  soc: { register: 184, banks: [{ devices }] },
+})
 
 const minute = 60_000
 const nineAM = Date.parse('2026-01-15T09:00:00-05:00')
@@ -252,15 +273,6 @@ function daily(time: number, scene: string) {
 
 // Integrate the underlying fixture before reducing it to plot buckets.
 function fixturePrediction(scene: string, range: RangeKey, soc: number, end: number) {
-  const configuration = {
-    register: 190,
-    meters: [[1]],
-    wattsPerUnit: 1,
-    capacityKwh: 153.6,
-    minimumSoc: 20,
-    maximumSoc: 100,
-    deadbandW: 100,
-  }
   const { windowMs } = rangeSpec(predictionRange(range))
   const energy = emptyBatteryBlock(end, windowMs)
   const step = 1000
@@ -270,7 +282,7 @@ function fixturePrediction(scene: string, range: RangeKey, soc: number, end: num
     addBatterySample(energy, { at, ...values })
   }
 
-  return predictBattery(configuration, scene === 'failure' ? null : soc, energy, windowMs)
+  return predictBattery(site.battery, scene === 'failure' ? null : soc, energy, windowMs)
 }
 
 export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snapshot {
@@ -290,17 +302,17 @@ export function fixture(scene = 'normal', range: RangeKey = defaultRange): Snaps
   }
 
   const current: Reading = { at, ...reading, gridAt: at }
-  const nextCharge = chargingWindow('America/New_York', { startHour: 23, endHour: 7 })
+  const nextCharge = chargingWindow('America/New_York', site.battery.gridCharging)
   const prediction = fixturePrediction(scene, range, reading.soc, at)
 
   return {
     recentPower: recentPower([current]),
     prediction: compareWithWindow(prediction, current, nextCharge(at)),
     dailyPower: daily(time, scene),
-    chartGapMs: 15_000,
+    chartGapMs: site.chartGapMs,
     range,
     historyLoading: false,
-    thresholds: defaultThresholds,
+    thresholds: site.thresholds,
     now: failure ? at + 2 * minute : at,
     timeZone: 'America/New_York',
     staleMs: 5000,

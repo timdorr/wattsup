@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
+import { site } from '../tests/fixtures.ts'
+
 import { predictBattery } from './prediction.ts'
-import { parseSite, readSite } from './site.ts'
+import { parseSite } from './site.ts'
 
 const hour = 3_600_000
-const site = readSite('site.example.json')
 const { battery } = site
 
 function atPower(soc: number | null, watts: number) {

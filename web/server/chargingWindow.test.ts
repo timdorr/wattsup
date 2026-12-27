@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest'
 
 import type { BatteryPrediction } from '../model.ts'
-import { fixture } from '../tests/fixtures.ts'
+import { fixture, site } from '../tests/fixtures.ts'
 
 import { chargingWindow, compareWithWindow } from './chargingWindow.ts'
 import { predictBattery } from './prediction.ts'
-import { parseSite, readSite } from './site.ts'
+import { parseSite } from './site.ts'
 
 const zone = 'America/New_York'
 const schedule = { startHour: 23, endHour: 7 }
@@ -13,8 +13,6 @@ const at = Date.parse('2026-01-15T19:00:00-05:00')
 const cutoff = Date.parse('2026-01-15T23:00:00-05:00')
 
 test('the comparison is optional and requires a valid local schedule', () => {
-  const site = readSite('site.example.json')
-  expect(site.battery.gridCharging).toEqual(schedule)
   expect(chargingWindow(zone, undefined)(at)).toBeNull()
   for (const gridCharging of [
     { startHour: 23, endHour: 23 },
@@ -67,7 +65,7 @@ test.each([-0.001, 0, 2])(
 )
 
 test('projects total SOC from the measured percentage and weighted discharge power', () => {
-  const { battery } = readSite('site.example.json')
+  const { battery } = site
   const row = { ...fixture('evening').reading!, soc: 70.5, socAt: at, at: at + 3000 }
   const hour = 3_600_000
   const energy = { weightedPowerW: 9600, coveredMs: hour }

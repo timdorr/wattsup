@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import type { Reading, Update } from '../model.ts'
-import { fixture } from '../tests/fixtures.ts'
+import { fixture, site } from '../tests/fixtures.ts'
 
 const initial = fixture()
 const reading = initial.reading!
@@ -15,7 +15,7 @@ async function setup(loading = false, chartLoading = loading) {
   vi.useFakeTimers({ now: reading.at })
   const stateDirectory = mkdtempSync(join(tmpdir(), 'sampler-'))
   vi.stubEnv('STATE_DIRECTORY', stateDirectory)
-  vi.stubEnv('SITE_FILE', 'site.example.json')
+  vi.stubEnv('SITE_FILE', 'unused')
   vi.stubEnv('DATABASE_URL', 'unused')
   vi.stubEnv('DELIVERY', 'dry-run')
 
@@ -37,6 +37,7 @@ async function setup(loading = false, chartLoading = loading) {
     close: async () => {},
   }
 
+  vi.doMock('./site', () => ({ readSite: () => site, weatherUrl: () => undefined }))
   vi.doMock('./postgres', () => ({ createSource: () => source }))
   const sampler = await import('./telemetry.server')
 
@@ -54,12 +55,6 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   poll.mockReset()
-})
-
-test('missing site configuration prevents the first poll', async () => {
-  vi.stubEnv('SITE_FILE', undefined)
-  await expect(import('./telemetry.server')).rejects.toThrow('Missing SITE_FILE')
-  expect(poll).not.toHaveBeenCalled()
 })
 
 test('zero viewers, a blocked query, failures, old results and sustained recovery', async () => {

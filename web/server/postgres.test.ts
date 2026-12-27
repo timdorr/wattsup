@@ -2,13 +2,12 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 import { expect, test, vi } from 'vitest'
 
+import { site } from '../tests/fixtures.ts'
+
 import { skewMs, type Metric } from './measurements.ts'
 import { telemetry } from './postgres.ts'
-import { readSite } from './site.ts'
 
 vi.mock('node:timers/promises', { spy: true })
-
-const site = readSite('site.example.json')
 
 function sample(time: number): Metric[] {
   return [1, 2, 3, 4].map((device_id) => ({

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
 
-import { type Metric, readings, recentPower } from './measurements.ts'
-import { parseSite, readSite } from './site.ts'
+import { site } from '../tests/fixtures.ts'
 
-const site = readSite('site.example.json')
+import { type Metric, readings, recentPower } from './measurements.ts'
+import { parseSite } from './site.ts'
 
 function sweep(device: number, time = 0): Metric[] {
   const raw = new Map([

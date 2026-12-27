@@ -5,14 +5,14 @@ import { join } from 'node:path'
 
 import { expect, test } from 'vitest'
 
+import { site } from '../tests/fixtures.ts'
+
 import { openArchive } from './archive.ts'
 import { compactHour } from './history.ts'
-import { readSite } from './site.ts'
 
 test('a rolling archive is private to the database and calibrated meter profile', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'history-'))
   const at = Date.parse('2026-01-01T00:00:00Z')
-  const site = readSite('site.example.json')
   const cache = openArchive(directory, site, 'local')
 
   try {
@@ -61,7 +61,6 @@ test('a rolling archive is private to the database and calibrated meter profile'
 
 test('a version 3 cache still restores the chart without its old integral', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'history-'))
-  const site = readSite('site.example.json')
   const cache = openArchive(directory, site, 'local')
   const at = Date.parse('2026-01-01T00:00:00Z')
 
