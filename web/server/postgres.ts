@@ -9,6 +9,7 @@ import { openArchive } from './archive'
 import { maxGap } from './batteryEnergy'
 import { archiveStart, compactHour, createHistory, hotStart } from './history'
 import { type Metric, readings, recentPower, skewMs } from './measurements'
+import { watchOvernight } from './overnight'
 import { telemetryRegisters, touRegisters, type Site } from './site'
 
 const pageMs = 10 * 60_000
@@ -78,8 +79,6 @@ export function createSource(site: Site, databaseUrl: string, stateDirectory: st
   const live = reader(databaseUrl)
   const backfill = reader(databaseUrl)
   const registers = telemetryRegisters(site)
-  const mapping = site.battery.gridCharging?.tou
-  const settings = mapping && reader(databaseUrl)
   const cache = openArchive(stateDirectory, site, databaseUrl)
   const history = createHistory(site.timeZone)
 
@@ -108,22 +107,24 @@ export function createSource(site: Site, databaseUrl: string, stateDirectory: st
     return readings(site, rows, from)
   }
 
-  async function configuration(now: number) {
-    if (!mapping || !settings) return []
-
-    return settings.query(
-      (sql) => sql<Metric[]>`
-        SELECT DISTINCT ON (register_address, device_id)
-          time, device_id, register_address, value
-        FROM public.metrics
-        WHERE register_address IN ${sql(touRegisters(mapping))}
-          AND device_id IN ${sql(mapping.devices)}
-          AND time > ${new Date(now - mapping.maxAgeSeconds * 1000)}
-          AND time <= ${new Date(now)}
-        ORDER BY register_address, device_id, time DESC
-      `,
+  const mapping = site.battery.gridCharging?.tou
+  const settings = mapping && reader(databaseUrl)
+  const overnight =
+    settings &&
+    watchOvernight(mapping, (now) =>
+      settings.query(
+        (sql) => sql<Metric[]>`
+          SELECT DISTINCT ON (register_address, device_id)
+            time, device_id, register_address, value
+          FROM public.metrics
+          WHERE register_address IN ${sql(touRegisters(mapping))}
+            AND device_id IN ${sql(mapping.devices)}
+            AND time > ${new Date(now - mapping.maxAgeSeconds * 1000)}
+            AND time <= ${new Date(now)}
+          ORDER BY register_address, device_id, time DESC
+        `,
+      ),
     )
-  }
 
   // During a restart the latest valid total may predate the live query.
   // Reuse the existing newest-first history load for display only.
@@ -256,12 +257,13 @@ export function createSource(site: Site, databaseUrl: string, stateDirectory: st
 
   async function close() {
     stopped = true
+    overnight?.close()
     await Promise.all([live.close(), backfill.close(), settings?.close()])
   }
 
   return {
     poll,
-    configuration,
+    overnight: overnight?.current,
     summary,
     observation: history.observation,
     session: history.session,

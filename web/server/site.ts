@@ -143,25 +143,15 @@ export type Site = v.InferOutput<typeof profile>
 
 export type Tou = v.InferOutput<typeof tou>
 
-export function telemetryRegisters(site: Site) {
-  return [
-    ...new Set([
-      site.home.register,
-      site.battery.register,
-      site.grid.register,
-      site.soc.register,
-      ...site.solar.inputs.flatMap((input) => input.registers),
-    ]),
-  ]
+export function telemetryRegisters({ home, battery, grid, soc, solar }: Site) {
+  const meters = [home.register, battery.register, grid.register, soc.register]
+  const pv = solar.inputs.flatMap((input) => input.registers)
+  return [...new Set([...meters, ...pv])]
 }
 
 export function touRegisters(mapping: Tou) {
-  return [
-    mapping.startRegister,
-    mapping.endRegister,
-    mapping.targetSocRegister,
-    mapping.flagsRegister,
-  ]
+  const { startRegister, endRegister, targetSocRegister, flagsRegister } = mapping
+  return [startRegister, endRegister, targetSocRegister, flagsRegister]
 }
 
 export function weatherUrl(center: Site['weather']) {

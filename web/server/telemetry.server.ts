@@ -5,7 +5,6 @@ import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../app/
 
 import * as events from './events'
 import { createMonitor, defaultWindows } from './incidents'
-import { watchOvernight } from './overnight'
 import { createSource } from './postgres'
 import { createPredictor } from './prediction'
 import { readSite, weatherUrl as windy } from './site'
@@ -44,8 +43,6 @@ const monitor = createMonitor({
 })
 
 const source = createSource(site, database, stateDirectory)
-const mapping = battery.gridCharging?.tou
-const settings = mapping && watchOvernight(mapping, source.configuration)
 const predict = createPredictor(timeZone, battery, source.session)
 
 export const weatherUrl = windy(site.weather)
@@ -91,7 +88,7 @@ export function snapshot(range: RangeKey = defaultRange): Snapshot {
   const { batteryEnergy, predictionLoading, ...history } = summary
   const soc = predictionLoading ? null : freshSoc
   const windowMs = rangeSpec(predictionRange(range)).windowMs
-  const overnight = settings?.current(live.now)
+  const overnight = source.overnight?.(live.now)
 
   // A partial sweep can omit battery power for a few seconds. Keep the
   // previous frame's actual power timestamps so the predictor can age it.
@@ -175,7 +172,6 @@ void poll()
 function stop() {
   closed = true
   clearInterval(timer)
-  settings?.close()
   events.close()
   monitor.close()
   process.off('SIGTERM', stop)
