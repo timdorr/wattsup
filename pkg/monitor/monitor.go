@@ -25,11 +25,13 @@ type Monitor struct {
 	deviceName string
 	deviceID   int
 	registers  []config.Register
+	optional   []registerBlock
 	client     ModbusClient
 	sink       MetricSink
 }
 
-func NewMonitor(deviceName string, id int, registers []config.Register, client ModbusClient, sink MetricSink) (*Monitor, error) {
+func NewMonitor(deviceName string, id int, registers []config.Register, client ModbusClient,
+	sink MetricSink, groups ...config.RegisterGroup) (*Monitor, error) {
 	if sink == nil {
 		return nil, errors.New("metric sink is nil")
 	}
@@ -37,6 +39,7 @@ func NewMonitor(deviceName string, id int, registers []config.Register, client M
 		deviceName: deviceName,
 		deviceID:   id,
 		registers:  registers,
+		optional:   registerBlocks(id, groups),
 		client:     client,
 		sink:       sink,
 	}, nil
@@ -83,24 +86,41 @@ func (m *Monitor) Start(ctx context.Context) error {
 func (m *Monitor) watch(ctx context.Context) error {
 	defer m.client.Close()
 
-	interval := 1 * time.Second
-	tick := time.NewTicker(interval)
+	const interval = time.Second
+	tick := time.NewTimer(interval)
 	defer tick.Stop()
 
+	reconnect := false
 	for {
 		select {
 		case <-ctx.Done():
 			log.WithField("device", m.deviceName).Info("Stopping monitor...")
 			return nil
 		case <-tick.C:
-			tick.Stop()
+		}
 
-			err := m.readAndStore()
-			if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if reconnect {
+			if err := m.client.Connect(); err != nil {
 				return err
 			}
+		}
+		if err := m.readAndStore(ctx); err != nil {
+			return err
+		}
 
-			tick.Reset(interval)
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		// Start the usual idle period before the optional request. All reads
+		// finish synchronously, even if the port timeout exceeds this delay.
+		tick.Reset(interval)
+		reconnect = m.readOptional()
+		if reconnect && ctx.Err() == nil {
+			_ = m.client.Close()
 		}
 	}
 }

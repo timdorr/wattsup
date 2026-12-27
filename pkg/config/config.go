@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"time"
-
-	"github.com/apex/log"
 )
 
 const (
@@ -17,10 +15,11 @@ const (
 )
 
 type Config struct {
-	Database  string       `json:"database"`
-	Buffer    BufferConfig `json:"buffer"`
-	Devices   []Device     `json:"devices"`
-	Registers []Register   `json:"registers"`
+	Database       string          `json:"database"`
+	Buffer         BufferConfig    `json:"buffer"`
+	Devices        []Device        `json:"devices"`
+	Registers      []Register      `json:"registers"`
+	RegisterGroups []RegisterGroup `json:"register_groups"`
 }
 
 type BufferConfig struct {
@@ -68,21 +67,30 @@ type Device struct {
 }
 
 type Register struct {
-	Name    string `json:"name"`
-	Address uint16 `json:"address"`
+	Name     string `json:"name"`
+	Address  uint16 `json:"address"`
+	Encoding string `json:"encoding,omitempty"`
+}
+
+type RegisterGroup struct {
+	Name      string     `json:"name"`
+	Interval  string     `json:"interval"`
+	Devices   []int      `json:"devices,omitempty"`
+	Encoding  string     `json:"encoding,omitempty"`
+	Registers []Register `json:"registers"`
 }
 
 func GetConfig() Config {
 	file, err := os.ReadFile("wattsup.json")
 	if err != nil {
-		log.WithError(err).Error("Error reading config file")
-		os.Exit(1)
+		panic(err)
 	}
-	var config Config
 
-	if err := json.Unmarshal(file, &config); err != nil {
-		log.WithError(err).Error("Error reading config")
+	var cfg Config
+	if err := json.Unmarshal(file, &cfg); err != nil {
+		panic(err)
 	}
-	config.Buffer = config.Buffer.WithDefaults()
-	return config
+
+	cfg.Buffer = cfg.Buffer.WithDefaults()
+	return cfg
 }

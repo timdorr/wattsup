@@ -1,6 +1,6 @@
 import type { BatteryEnergy, Reading } from '../app/model'
 
-type Sample = { at: number; watts: number }
+export type Sample = { at: number; watts: number }
 
 // Each block owns only the intervals whose two observations are inside it.
 // Retain the endpoints so adjacent blocks can be joined after compaction.
@@ -68,6 +68,14 @@ export function addBatterySample(block: BatteryBlock, row: Reading, start = -Inf
   if (block.last) interval(block, block.last, sample, start)
   block.first ??= sample
   block.last = sample
+}
+
+// A session is discovered newest first. Integrate each interval in time
+// order without buffering and reversing several hours of observations.
+export function prependBatterySample(block: BatteryBlock, sample: Sample) {
+  if (block.first) interval(block, sample, block.first, -Infinity)
+  block.first = sample
+  block.last ??= sample
 }
 
 export function combineBattery(total: BatteryBlock, part: BatteryBlock, start: number) {

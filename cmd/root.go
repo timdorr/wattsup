@@ -62,7 +62,7 @@ var rootCmd = &cobra.Command{
 			log.WithField("device", device).Infof("Starting monitor for device: %s", device.Name)
 
 			client := monitor.NewModbusClient(device.File, device.ID)
-			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store)
+			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store, cfg.RegisterGroups...)
 			if err != nil {
 				log.WithError(err).WithField("device", device.Name).Error("Failed to create monitor")
 				continue

@@ -14,7 +14,20 @@ import {
   combineBattery,
   emptyBatteryBlock,
   maxGap,
+  prependBatterySample,
+  type Sample,
 } from './batteryEnergy'
+import { batteryDirection, batteryMode, type BatteryMode } from './batteryMode'
+
+const minimumSessionMs = 30_000
+
+interface CachedSession {
+  start: number
+  end: number
+  mode: BatteryMode
+  deadbandW: number
+  energy: BatteryEnergy & { established: boolean; minSoc: number; maxSoc: number }
+}
 
 export const block = 5 * 60_000
 const hour = 3_600_000
@@ -180,6 +193,7 @@ export function createHistory(timeZone: string) {
   const totals = new Map<number, { energy: Today; power: PowerPoint }>()
   const closed = new Map<number, Bucket>()
   const batteryBlocks = new Map<number, Map<number, BatteryBlock>>()
+  const sessions = new Map<number, CachedSession>()
   const projections = new Map<RangeKey, { end: number; energy: BatteryEnergy }>()
   const local = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeZone })
   let latest = -Infinity
@@ -193,7 +207,10 @@ export function createHistory(timeZone: string) {
 
   function record(rows: Reading[]) {
     // A backfill can change the average without moving the window.
-    if (rows.length) projections.clear()
+    if (rows.length) {
+      projections.clear()
+      sessions.clear()
+    }
 
     for (const row of rows) {
       const second = floor(row.at, 1000)
@@ -330,6 +347,98 @@ export function createHistory(timeZone: string) {
     return energy
   }
 
+  function session(
+    from: number,
+    end: number,
+    windowMs: number,
+    mode: BatteryMode,
+    deadbandW: number,
+  ) {
+    const start = Math.max(from, end - windowMs)
+    const cached = sessions.get(windowMs)
+    if (
+      cached?.start === start &&
+      cached.end === end &&
+      cached.mode === mode &&
+      cached.deadbandW === deadbandW
+    ) {
+      return cached.energy
+    }
+
+    const sign = mode === 'idle' ? 0 : mode === 'discharge' ? 1 : -1
+    const pending: Sample[] = []
+    let total = { ...emptyBatteryBlock(end, windowMs), minSoc: Infinity, maxSoc: -Infinity }
+    let steady: typeof total | undefined
+    let previousAt = Infinity
+    let recent = 0
+    let matching = 0
+
+    for (let time = floor(end, 1000); time >= floor(start, 1000); time -= 1000) {
+      const last = total.first?.at ?? end
+      if (last - time >= maxGap + 1000) break
+
+      const row = frames.get(time)
+      if (!row || row.battery === null || row.at > end) continue
+
+      const at = row.batteryAt ?? row.at
+      if (at < start || last - at > maxGap) break
+      if (at >= previousAt) continue
+      previousAt = at
+
+      const measured =
+        mode === 'idle' && row.soc === null ? 'unknown' : batteryMode(row, deadbandW)
+      if (at >= end - minimumSessionMs && measured !== 'unknown') {
+        recent++
+        if (measured === mode) matching++
+      }
+
+      const sample = { at, watts: row.battery }
+      if (measured === mode) {
+        // Include pauses and reversals only between matches within maxGap.
+        for (const point of pending) prependBatterySample(total, point)
+        pending.length = 0
+        prependBatterySample(total, sample)
+
+        if (row.soc !== null) {
+          total.minSoc = Math.min(total.minSoc, row.soc)
+          total.maxSoc = Math.max(total.maxSoc, row.soc)
+        }
+        continue
+      }
+
+      if (!total.first || !Number.isFinite(row.battery)) continue
+      const direction = batteryDirection(row.battery, deadbandW)
+      if (direction === 0) {
+        pending.push(sample)
+        continue
+      }
+      if (direction === sign) continue // Same direction, different charging source.
+
+      // The first reversal ends the newest steady run. At the next reversal
+      // we can tell whether that run has outlasted the preceding cycle.
+      steady ??= { ...total }
+      const cycle = total.coveredMs - steady.coveredMs
+      if (cycle > 0 && steady.coveredMs >= minimumSessionMs && steady.coveredMs > cycle) {
+        total = steady
+        break
+      }
+      pending.push(sample)
+    }
+
+    const { weightedPowerW, wattHours, coveredMs, minSoc, maxSoc } = total
+
+    // Short spikes can dominate energy even if most samples agree on direction.
+    const established =
+      coveredMs >= minimumSessionMs &&
+      matching >= (2 * recent) / 3 &&
+      batteryDirection(weightedPowerW, deadbandW) === sign &&
+      batteryDirection((wattHours * hour) / coveredMs, deadbandW) === sign
+
+    const energy = { weightedPowerW, wattHours, coveredMs, established, minSoc, maxSoc }
+    sessions.set(windowMs, { start, end, mode, deadbandW, energy })
+    return energy
+  }
+
   function expire(now: number) {
     const cutoff = hotStart(now)
     const oldest = archiveStart(now)
@@ -398,5 +507,5 @@ export function createHistory(timeZone: string) {
     }
   }
 
-  return { record, archive, expire, summary, observation }
+  return { record, archive, expire, summary, observation, session }
 }

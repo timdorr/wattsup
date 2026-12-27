@@ -3,7 +3,7 @@ import type { EventEmitter } from 'node:events'
 import { powerChannels, type Reading, type Snapshot } from '../app/model'
 import { defaultRange, predictionRange, rangeSpec, type RangeKey } from '../app/ranges'
 
-import { chargingWindow, compareWithWindow } from './chargingWindow'
+import { chargingWindow } from './chargingWindow'
 import * as events from './events'
 import { createMonitor, defaultWindows } from './incidents'
 import { createSource } from './postgres'
@@ -23,7 +23,6 @@ const staleMs = Number(process.env.STALE_MS ?? 8000)
 if (!Number.isSafeInteger(staleMs) || staleMs <= 0) throw new Error('Invalid STALE_MS')
 
 const { timeZone, thresholds, chartGapMs, battery } = site
-const nextCharge = chargingWindow(timeZone, battery.gridCharging)
 
 // Vite can replace the entire server graph without calling hot.dispose.
 // Retire its sampler before opening the same incident file in the new graph.
@@ -45,12 +44,14 @@ const monitor = createMonitor({
 })
 
 const source = createSource(site, database, stateDirectory)
+const windowAt = chargingWindow(timeZone)
 
 export const weatherUrl = windy(site.weather)
 export const { observation } = source
 
 let reading: Reading | null = null
 let complete: Reading | null = null
+let batteryFrame: Reading | null = null
 const summaries = new Map<RangeKey, ReturnType<typeof source.summary>>()
 let polling = false
 let failed = false
@@ -88,8 +89,22 @@ export function snapshot(range: RangeKey = defaultRange): Snapshot {
   const { batteryEnergy, predictionLoading, ...history } = summary
   const soc = predictionLoading ? null : freshSoc
   const windowMs = rangeSpec(predictionRange(range)).windowMs
+  const overnight = source.overnight?.(live.now)
+
+  // A partial sweep can omit battery power for a few seconds. Keep the
+  // previous frame's actual power timestamps so the predictor can age it.
+  const frame =
+    overnight && live.reading?.battery === null && batteryFrame
+      ? { ...batteryFrame, soc, socAt: live.reading.socAt ?? live.reading.at }
+      : live.reading
   const prediction = battery.capacityKwh
-    ? predictBattery(battery, soc, batteryEnergy, windowMs)
+    ? predictBattery(battery, soc, batteryEnergy, windowMs, {
+        ...live,
+        reading: frame,
+        overnight,
+        windowAt,
+        session: source.session,
+      })
     : null
 
   return {
@@ -98,7 +113,8 @@ export function snapshot(range: RangeKey = defaultRange): Snapshot {
     timeZone,
     thresholds,
     chartGapMs,
-    prediction: prediction && compareWithWindow(prediction, live.reading, nextCharge(live.now)),
+    overnight,
+    prediction,
     ...history,
   }
 }
@@ -129,6 +145,7 @@ async function poll() {
     if (!reading && row.at < (monitor.status(now).lastGood ?? 0)) continue
 
     reading = row
+    if (row.battery !== null) batteryFrame = row
 
     if (hasPower(row)) {
       const partial = row.soc === null || powerChannels.some((key) => row[key] === null)

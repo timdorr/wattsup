@@ -1,73 +1,64 @@
-import type { BatteryPrediction, Reading } from '../app/model'
-import type { Site } from './site'
+import type { ChargingSchedule } from '../app/model'
 
-const hour = 3_600_000
+const minute = 60_000
 
-export function chargingWindow(timeZone: string, schedule: Site['battery']['gridCharging']) {
-  if (!schedule) return () => null
+type Schedule = Pick<ChargingSchedule, 'startMinute' | 'endMinute'>
 
-  const { startHour, endHour } = schedule
+type Window =
+  | { active: true; startsAt: number; endsAt: number }
+  | { active: false; startsAt: number }
+
+export function chargingWindow(timeZone: string) {
   const clock = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour: '2-digit',
+    minute: '2-digit',
     hourCycle: 'h23',
   })
 
-  function active(at: number) {
-    const local = Number(clock.format(at))
-    if (startHour < endHour) return local >= startHour && local < endHour
-    return local >= startHour || local < endHour
-  }
+  let cached: (Schedule & { from: number; until: number; window: Window }) | undefined
 
-  let nextStart = -Infinity
-  return (now: number) => {
-    if (active(now)) return null
-    if (nextStart > now) return nextStart
-
-    // Search in elapsed time so a clock change between now and the tariff
-    // boundary cannot shift the estimate. All viewers share the next start.
-    let before = now
-    for (let after = now + hour / 2; after <= now + 26 * hour; after += hour / 2) {
-      if (!active(after)) {
-        before = after
-        continue
-      }
-
-      while (after - before > 1) {
-        const middle = Math.floor((before + after) / 2)
-        if (active(middle)) after = middle
-        else before = middle
-      }
-
-      nextStart = after
-      return nextStart
+  return (now: number, { startMinute, endMinute }: Schedule): Window | null => {
+    if (
+      cached &&
+      cached.startMinute === startMinute &&
+      cached.endMinute === endMinute &&
+      now >= cached.from &&
+      now < cached.until
+    ) {
+      return cached.window
     }
 
-    return null
+    function active(at: number) {
+      const time = clock.format(at)
+      const local = Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+      if (startMinute < endMinute) return local >= startMinute && local < endMinute
+      return local >= startMinute || local < endMinute
+    }
+
+    // Walk elapsed minutes only at a transition or schedule change. This also
+    // handles a missing or repeated local hour and a one-minute charging period.
+    const from = Math.floor(now / minute) * minute
+    const inside = active(from)
+
+    function boundary(step: number) {
+      // A spring clock change can skip an entire short window.
+      for (let i = 1; i <= 50 * 60; i++) {
+        const at = from + step * i
+        if (active(at) !== inside) return step > 0 ? at : at + minute
+      }
+
+      return null
+    }
+
+    const until = boundary(minute)
+    const since = inside ? boundary(-minute) : until
+    if (until === null || since === null) return null
+
+    const window: Window = inside
+      ? { active: true, startsAt: since, endsAt: until }
+      : { active: false, startsAt: until }
+    cached = { startMinute, endMinute, from, until, window }
+    return window
   }
-}
-
-export function compareWithWindow(
-  prediction: BatteryPrediction,
-  reading: Reading | null,
-  startsAt: number | null,
-): BatteryPrediction {
-  // Current direction gates this comparison only. Never replace the historical rate.
-  if (prediction.state !== 'discharging' || startsAt === null) return prediction
-  if (reading?.soc == null || reading.battery === null || reading.battery <= 0) {
-    return prediction
-  }
-
-  const measuredAt = reading.socAt ?? reading.at
-  if (startsAt <= measuredAt) return prediction
-
-  const { hoursRemaining, targetSoc } = prediction
-  const marginHours = hoursRemaining - (startsAt - measuredAt) / hour
-
-  // At the same discharge rate, usable charge and runtime fall in proportion.
-  // Assume discharge stops at reserve. The time margin can still be negative.
-  const fractionLeft = marginHours > 0 ? marginHours / hoursRemaining : 0
-  const projectedSoc = targetSoc + (reading.soc - targetSoc) * fractionLeft
-
-  return { ...prediction, gridCharge: { startsAt, marginHours, projectedSoc } }
 }
