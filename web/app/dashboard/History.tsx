@@ -1,29 +1,13 @@
-import type { Bucket, Grid } from '../model'
+import type { Bucket } from '../model'
 import type { RangeKey } from '../ranges'
-import type { Thresholds } from '../thresholds'
 
-import { Crosshair } from './Inspection'
 import { Icon } from './icons'
+import { PlotFrame, type ChartProps } from './PlotFrame'
 import { RangeSelector } from './RangeSelector'
-import { PlotFrame } from './PlotFrame'
-import type { Traces } from './series'
-import type { Timeline } from './timeline'
-import { Trace } from './Trace'
 
-const width = 1100
-
-interface HistoryProps {
-  history: Bucket[]
-  traces: Traces
-  thresholds: Thresholds
-  outages: Grid['outages']
-  axis: Timeline
-  stale: boolean
-  range: RangeKey
+interface HistoryProps extends ChartProps {
   pendingRange: RangeKey | null
   onRangeChange: (range: RangeKey) => void
-  loading: boolean
-  sidebar: boolean
 }
 
 function Legend({ name, color }: { name: string; color: string }) {
@@ -77,43 +61,20 @@ function limits(history: Bucket[]) {
   }
 }
 
-interface PlotProps {
-  traces: Traces
-  thresholds: Thresholds
-  outages: Grid['outages']
-  axis: Timeline
-  stale: boolean
-  signed: boolean
-  limit: number
-}
-
-function Plot({ traces, outages, axis, stale, signed, limit, thresholds }: PlotProps) {
-  const { bucketMs, position } = axis
+function Plot(props: ChartProps & { signed: boolean; limit: number }) {
+  const { signed, limit } = props
   const height = signed ? 175 : 183
   const labels = signed ? [`+${limit} kW`, 0, `−${limit}`] : [`${limit} kW`, limit / 2, 0]
 
-  const x = (at: number) => width * position(at)
   const y = (watts: number) => (height * (1 - watts / (limit * 1000))) / (signed ? 2 : 1)
-  const primary = signed ? 'battery' : 'solar'
-  const secondary = signed ? 'grid' : 'home'
-  const a = traces[primary].tip?.y
-  const b = traces[secondary].tip?.y
-
-  // Avoid hiding one endpoint behind the other when the lines converge.
-  const overlap = a != null && b != null && Math.abs(y(a) - y(b)) < 18
-  const chart = {
-    traces,
-    x,
-    y,
-    width,
-    height,
-    bucketMs,
-    thresholds,
-    showTip: !stale && !overlap,
-  }
 
   return (
-    <PlotFrame axis={axis} outages={outages}>
+    <PlotFrame
+      {...props}
+      series={signed ? ['battery', 'grid'] : ['solar', 'home']}
+      y={y}
+      height={height}
+    >
       {labels.map((label, index) => (
         <div
           key={label}
@@ -126,27 +87,13 @@ function Plot({ traces, outages, axis, stale, signed, limit, thresholds }: PlotP
           </span>
         </div>
       ))}
-
-      <svg aria-hidden="true" className="absolute size-full overflow-visible">
-        <Trace series={primary} {...chart} />
-        <Trace series={secondary} {...chart} />
-      </svg>
-
-      <Crosshair series={[primary, secondary]} x={x} y={y} width={width} height={height} />
     </PlotFrame>
   )
 }
 
 export function History(props: HistoryProps) {
-  const { history, outages, range, stale, axis } = props
+  const { range, history, historyLoading } = props.snapshot
   const { generation, exchange } = limits(history)
-  const plots = {
-    traces: props.traces,
-    outages,
-    axis,
-    stale,
-    thresholds: props.thresholds,
-  }
 
   return (
     <section
@@ -162,11 +109,11 @@ export function History(props: HistoryProps) {
           range={range}
           pendingRange={props.pendingRange}
           onRangeChange={props.onRangeChange}
-          loading={props.loading}
+          loading={historyLoading}
         />
       </div>
 
-      <Plot {...plots} limit={generation} signed={false} />
+      <Plot {...props} limit={generation} signed={false} />
 
       <div
         className="mt-(--chart-gap) flex h-42 items-center gap-x-44 pl-6
@@ -178,7 +125,7 @@ export function History(props: HistoryProps) {
         <Directions />
       </div>
 
-      <Plot {...plots} limit={exchange} signed />
+      <Plot {...props} limit={exchange} signed />
     </section>
   )
 }

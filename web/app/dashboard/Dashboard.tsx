@@ -5,10 +5,9 @@ import type { RangeKey } from '../ranges'
 
 import { History } from './History'
 import { Inspection } from './Inspection'
-import { powerStatus } from './powerStatus'
 import { Readings } from './Readings'
 import { buildTraces } from './series'
-import { Footer, IncidentBanner } from './Status'
+import { Footer, IncidentBanner, powerStatus } from './Status'
 import { BatteryLevel, Totals } from './Summary'
 import { timeline } from './timeline'
 import { Weather } from './Weather'
@@ -55,16 +54,9 @@ export function Dashboard({
     [history, axis.bucketMs, snapshot.chartGapMs, end],
   )
 
-  const chart = {
-    history,
-    range,
-    axis,
-    traces,
-    outages: grid.outages,
-    stale,
-    thresholds: snapshot.thresholds,
-    sidebar: !weatherUrl,
-  }
+  const chart = { snapshot, axis, traces, stale, sidebar: !weatherUrl }
+  const prediction: Snapshot['prediction'] =
+    snapshot.prediction && hidePrediction ? { state: 'unavailable' } : snapshot.prediction
 
   return (
     <main
@@ -74,41 +66,24 @@ export function Dashboard({
     >
       <IncidentBanner {...status} />
 
-      <Readings snapshot={snapshot} now={now} stale={stale} clock={clock} power={power} />
+      <Readings {...status} />
 
       <div
-        data-two-rows={chart.axis.twoRows}
+        data-two-rows={axis.twoRows}
         className={`mt-34 grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]
           gap-x-52 narrow:contents
           ${weatherUrl ? 'grid-cols-[1100fr_652fr]' : 'grid-cols-[1196fr_556fr]'}`}
       >
-        <Inspection
-          key={range}
-          range={range}
-          history={history}
-          end={end}
-          timeZone={timeZone}
-          traces={traces}
-        >
+        <Inspection key={range} snapshot={snapshot} traces={traces} axis={axis}>
           <BatteryLevel
             {...chart}
             stale={staleSoc}
             now={now}
             clock={clock}
-            soc={reading?.soc ?? null}
-            prediction={
-              snapshot.prediction && hidePrediction
-                ? { state: 'unavailable' }
-                : snapshot.prediction
-            }
+            prediction={prediction}
           />
 
-          <History
-            {...chart}
-            loading={snapshot.historyLoading}
-            pendingRange={pendingRange}
-            onRangeChange={onRangeChange}
-          />
+          <History {...chart} pendingRange={pendingRange} onRangeChange={onRangeChange} />
         </Inspection>
 
         {/* Only the plots reset their selection when the range changes.
@@ -119,13 +94,7 @@ export function Dashboard({
         >
           {weatherUrl && <Weather url={weatherUrl} />}
 
-          <Totals
-            dailyPower={snapshot.dailyPower}
-            today={snapshot.today}
-            end={end}
-            stale={stale}
-            clock={clock}
-          />
+          <Totals {...status} end={end} />
 
           <Footer {...status} />
         </aside>

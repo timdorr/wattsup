@@ -43,7 +43,6 @@ export function TimeAxis({ axis, compact }: Props) {
 
   return (
     <div
-      data-time-axis=""
       className="mt-13 grid font-number text-caption tabular-nums text-muted
         narrow:mt-22 narrow:text-tick"
     >

@@ -66,7 +66,7 @@ export function timeline(range: RangeKey, end: number, timeZone: string) {
   const position = (at: number) => Math.max(0, Math.min(1, (at - start) / windowMs))
 
   const twoRows = ticks.some((tick) => tick.detail)
-  return { ticks, boundaries, position, bucketMs, end, multiDay, twoRows, showSeconds }
+  return { ticks, boundaries, position, bucketMs, start, end, multiDay, twoRows, showSeconds }
 }
 
 export type Timeline = ReturnType<typeof timeline>

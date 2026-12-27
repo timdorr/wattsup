@@ -7,16 +7,6 @@ export interface Observation extends Values {
   at: number
 }
 
-export function timeAt(
-  position: number,
-  start: number,
-  end: number,
-  x: (at: number) => number,
-) {
-  const fraction = (position - x(start)) / (x(end) - x(start))
-  return Math.round(start + Math.max(0, Math.min(1, fraction)) * (end - start))
-}
-
 export function bucketAt(history: Bucket[], at: number, bucketMs: number) {
   const first = history[0]
   if (!first) return null

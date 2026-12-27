@@ -1,20 +1,19 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 
-import type { Bucket, Values } from '../model'
-import { rangeSpec, type RangeKey } from '../ranges'
+import type { Bucket, Snapshot, Values } from '../model'
 
 import { interpolatedValue } from './geometry'
-import { InspectionTooltip } from './InspectionTooltip'
+import { InspectionTooltip, labels } from './InspectionTooltip'
 import {
   bucketAt,
   cursorReadings,
   readingText,
   representativeTime,
   stepBucket,
-  timeAt,
 } from './selection'
 import { hasReading, type Traces } from './series'
+import type { Timeline } from './timeline'
 import { useObservation } from './useObservation'
 
 interface Selection {
@@ -26,10 +25,8 @@ interface Selection {
 }
 
 interface InspectionProps {
-  history: Bucket[]
-  end: number
-  range: RangeKey
-  timeZone: string
+  snapshot: Snapshot
+  axis: Timeline
   traces: Traces
   children: ReactNode
 }
@@ -45,9 +42,7 @@ interface Cursor {
 
 interface Controls {
   history: Bucket[]
-  end: number
-  windowMs: number
-  bucketMs: number
+  axis: Timeline
   selection: Selection | null
   cursor: Cursor | null
   select: (point: Selection | null) => void
@@ -55,29 +50,14 @@ interface Controls {
 
 const Context = createContext<Controls | null>(null)
 
-const colors = {
-  solar: 'bg-solar',
-  home: 'bg-home',
-  battery: 'bg-battery',
-  grid: 'bg-grid',
-  soc: 'bg-battery',
-}
-
 function intervalLabel(ms: number) {
   const interval = ms < 60_000 ? ms / 1000 + ' sec' : ms / 60_000 + ' min'
   return interval + ' bucket · last values'
 }
 
-export function Inspection({
-  history,
-  end,
-  range,
-  timeZone,
-  traces,
-  children,
-}: InspectionProps) {
-  const { windowMs, bucketMs } = rangeSpec(range)
-  const start = end - windowMs
+export function Inspection({ snapshot, axis, traces, children }: InspectionProps) {
+  const { history, range, timeZone } = snapshot
+  const { start, bucketMs } = axis
   const [picked, select] = useState<Selection | null>(null)
   const selection = picked && picked.target >= start ? picked : null
   const exact = useObservation(range, selection?.target)
@@ -136,7 +116,7 @@ export function Inspection({
   }
 
   return (
-    <Context.Provider value={{ history, end, windowMs, bucketMs, selection, cursor, select }}>
+    <Context.Provider value={{ history, axis, selection, cursor, select }}>
       {children}
 
       {cursor && selection && (
@@ -144,32 +124,30 @@ export function Inspection({
           {...cursor}
           plot={selection.plot}
           touch={selection.touch}
-          position={(cursor.at - start) / windowMs}
+          position={axis.position(cursor.at)}
         />
       )}
     </Context.Provider>
   )
 }
 
-interface CrosshairProps {
-  series: [keyof typeof labels, ...(keyof Values)[]]
-  x: (at: number) => number
+export interface CrosshairProps {
+  series: [keyof typeof descriptions, ...(keyof Values)[]]
   y: (value: number) => number
-  width: number
   height: number
 }
 
-const labels = {
+const descriptions = {
   solar: 'Solar and home history',
   battery: 'Battery and grid history',
   soc: 'Battery level history',
 }
 
-export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
-  const { history, end, windowMs, bucketMs, selection, cursor, select } = useContext(Context)!
-  const start = end - windowMs
+export function Crosshair({ series, y, height }: CrosshairProps) {
+  const { history, axis, selection, cursor, select } = useContext(Context)!
+  const { start, end, bucketMs } = axis
   const frame = useRef<number | undefined>(undefined)
-  const label = labels[series[0]]
+  const label = descriptions[series[0]]
 
   function cancelMove() {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current)
@@ -185,9 +163,9 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
     const { currentTarget: plot, clientX } = event
     cancelMove()
     frame.current = requestAnimationFrame(() => {
-      const { left, width: plotWidth } = plot.getBoundingClientRect()
-      const position = ((clientX - left) / plotWidth) * width
-      const target = timeAt(position, start, end, x)
+      const { left, width } = plot.getBoundingClientRect()
+      const fraction = Math.max(0, Math.min(1, (clientX - left) / width))
+      const target = Math.round(start + fraction * (end - start))
       const bucket = bucketAt(history, target, bucketMs)
       const at =
         bucket && hasReading(bucket) ? representativeTime(bucket, end, bucketMs) : target
@@ -215,13 +193,7 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
     if (!bucket) return
 
     const at = representativeTime(bucket, end, bucketMs)
-    select({
-      target: at,
-      at,
-      bucket,
-      plot: event.currentTarget,
-      touch: false,
-    })
+    select({ target: at, at, bucket, plot: event.currentTarget, touch: false })
   }
 
   const text =
@@ -230,7 +202,7 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
       cursor.time,
       cursor.aggregate,
       ...series.map((key) => {
-        const label = key === 'soc' ? 'Battery level' : key
+        const label = labels[key].name
         const prefix = cursor.estimates.has(key) ? ' approximately ' : ' '
         return label + prefix + readingText(key, cursor.values[key])
       }),
@@ -269,9 +241,8 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
     >
       {cursor && (
         <div
-          data-crosshair=""
           className="pointer-events-none absolute top-0 h-full w-px bg-ink/70"
-          style={{ left: (x(cursor.at) * 100) / width + '%' }}
+          style={{ left: axis.position(cursor.at) * 100 + '%' }}
         >
           {series.map((key) => {
             const value =
@@ -282,7 +253,7 @@ export function Crosshair({ series, x, y, width, height }: CrosshairProps) {
               <span
                 key={key}
                 className={`absolute size-[clamp(8px,0.55vw,14px)] -translate-1/2
-                  rounded-full ring-2 ring-canvas ${colors[key]}`}
+                  rounded-full ring-2 ring-canvas ${labels[key].color}`}
                 style={{ top: (y(value) * 100) / height + '%' }}
               />
             )

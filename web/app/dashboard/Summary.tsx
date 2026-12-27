@@ -1,58 +1,26 @@
-import type { BatteryPrediction, Bucket, Grid, Today, PowerPoint } from '../model'
-import { predictionRange, type RangeKey } from '../ranges'
-import { chargeColor, type Thresholds } from '../thresholds'
+import type { BatteryPrediction, Snapshot } from '../model'
+import { predictionRange } from '../ranges'
+import { chargeColor } from '../thresholds'
 
 import { Icon } from './icons'
-import { Crosshair } from './Inspection'
-import { PlotFrame } from './PlotFrame'
+import { PlotFrame, type ChartProps } from './PlotFrame'
 import { Prediction } from './Prediction'
-import type { Traces } from './series'
 import { Sparkline } from './Sparkline'
-import type { Timeline } from './timeline'
-import { Trace } from './Trace'
 
-interface SummaryProps {
-  stale: boolean
-  clock: Intl.DateTimeFormat
-  end: number
-}
-
-interface LevelProps {
+interface LevelProps extends ChartProps {
   now: number
   clock: Intl.DateTimeFormat
-  range: RangeKey
   prediction: BatteryPrediction | null
-  outages: Grid['outages']
-  sidebar: boolean
-  stale: boolean
-  axis: Timeline
-  history: Bucket[]
-  traces: Traces
-  soc: number | null
-  thresholds: Thresholds
 }
 
-export function BatteryLevel({
-  now,
-  clock,
-  history,
-  soc,
-  stale,
-  axis,
-  thresholds,
-  traces,
-  range,
-  prediction,
-  outages,
-  sidebar,
-}: LevelProps) {
-  const { bucketMs, position } = axis
+export function BatteryLevel(props: LevelProps) {
+  const { now, clock, stale, traces, prediction, sidebar } = props
+  const { history, thresholds, range, reading } = props.snapshot
+  const soc = reading?.soc ?? null
   const levels = history.flatMap(({ min, max }) => [min.soc, max.soc]).filter((n) => n !== null)
   const low = Math.min(...levels)
   const span = Math.max(1, Math.max(...levels) - low)
 
-  const width = sidebar ? 440 : 1100
-  const x = (at: number) => width * position(at)
   const y = (percent: number) => 110 - (110 * (percent - low)) / span
 
   const first = traces.soc.runs[0]?.[0]
@@ -106,7 +74,7 @@ export function BatteryLevel({
         )}
       </div>
 
-      <PlotFrame axis={axis} outages={outages} sidebar={sidebar} level>
+      <PlotFrame {...props} series={['soc']} y={y} height={110}>
         {first != null && (
           <span
             className="absolute right-full mr-16 -translate-y-1/2 text-scale text-label"
@@ -115,41 +83,20 @@ export function BatteryLevel({
             {Math.round(first.y)}%
           </span>
         )}
-
-        <svg className="absolute size-full overflow-visible" aria-hidden="true">
-          <Trace
-            series="soc"
-            traces={traces}
-            bucketMs={bucketMs}
-            thresholds={thresholds}
-            x={x}
-            y={y}
-            width={width}
-            height={110}
-            showTip={!stale}
-          />
-
-          {first != null && (
-            <circle
-              cx={`${(x(first.x) * 100) / width}%`}
-              cy={`${(y(first.y) * 100) / 110}%`}
-              className="fill-battery [r:0.28rem] narrow:[r:3px]"
-            />
-          )}
-        </svg>
-
-        <Crosshair series={['soc']} x={x} y={y} width={width} height={110} />
       </PlotFrame>
     </section>
   )
 }
 
-interface TotalsProps extends SummaryProps {
-  today: Today
-  dailyPower: PowerPoint[]
+interface TotalsProps {
+  snapshot: Snapshot
+  stale: boolean
+  clock: Intl.DateTimeFormat
+  end: number
 }
 
-export function Totals({ today, dailyPower, stale, end, clock }: TotalsProps) {
+export function Totals({ snapshot, stale, end, clock }: TotalsProps) {
+  const { today, dailyPower } = snapshot
   const exchangePeak = Math.max(
     0,
     ...dailyPower.map((row) => Math.max(row.imported ?? 0, row.exported ?? 0)),

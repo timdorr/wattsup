@@ -1,8 +1,8 @@
-import type { PowerChannel, Snapshot } from '../model'
+import type { PowerChannel, Grid } from '../model'
 import { powerColor, type Thresholds } from '../thresholds'
 
 import { Icon } from './icons'
-import type { PowerStatus } from './powerStatus'
+import type { StatusProps } from './Status'
 
 const colors = {
   Solar: 'text-solar',
@@ -30,26 +30,20 @@ function direction(name: Channel, watts: number) {
   }
 }
 
-function kilowatts(watts: number) {
-  return (Math.abs(watts) / 1000).toFixed(1)
-}
-
 interface TileProps {
   name: Channel
   thresholds: Thresholds
   watts: number | null
   lastReading: string | null
-  down?: boolean
-  unknown?: boolean
-  online?: boolean
+  grid?: Grid['state']
   lastDown?: string | null
 }
 
-function Value({ watts, down, unknown, lastReading, name, thresholds }: TileProps) {
-  if (down) return <span className="text-power text-outage">Down</span>
+function Value({ watts, grid, lastReading, name, thresholds }: TileProps) {
+  if (grid === 'down') return <span className="text-power text-outage">Down</span>
 
   if (watts === null) {
-    if (unknown) {
+    if (grid === 'unknown') {
       return <span className="text-unknown tracking-[-0.03em] text-warning">Unknown</span>
     }
 
@@ -63,17 +57,17 @@ function Value({ watts, down, unknown, lastReading, name, thresholds }: TileProp
       <span
         className={`text-power transition-colors duration-300 motion-reduce:transition-none ${color}`}
       >
-        {kilowatts(watts)}
+        {(Math.abs(watts) / 1000).toFixed(1)}
       </span>
       <span className="font-sans text-unit font-normal tracking-[-0.02em] text-muted">kW</span>
     </span>
   )
 }
 
-function Detail({ name, watts, down, unknown, lastDown }: TileProps) {
-  if (down) return '0 W detected'
+function Detail({ name, watts, grid, lastDown }: TileProps) {
+  if (grid === 'down') return '0 W detected'
 
-  if (unknown && lastDown) {
+  if (grid === 'unknown' && lastDown) {
     return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
   }
 
@@ -98,8 +92,9 @@ function Detail({ name, watts, down, unknown, lastDown }: TileProps) {
 }
 
 function Tile(props: TileProps) {
-  const { name, watts, down, unknown, lastReading } = props
-  const showUnknown = unknown && watts !== null
+  const { name, watts, grid, lastReading } = props
+  const down = grid === 'down'
+  const showUnknown = grid === 'unknown' && watts !== null
 
   return (
     <section
@@ -121,7 +116,7 @@ function Tile(props: TileProps) {
           </span>
         )}
 
-        {props.online && (
+        {grid === 'up' && (
           <span className="flex items-center gap-8 text-tick text-reading-green narrow:text-caption">
             <span className="size-10 rounded-full bg-current" />
             Online
@@ -151,19 +146,7 @@ function Tile(props: TileProps) {
   )
 }
 
-export function Readings({
-  snapshot,
-  power,
-  now,
-  stale,
-  clock,
-}: {
-  snapshot: Snapshot
-  power: PowerStatus
-  now: number
-  stale: boolean
-  clock: Intl.DateTimeFormat
-}) {
+export function Readings({ snapshot, power, now, stale, clock }: StatusProps) {
   const { grid, thresholds, recentPower } = snapshot
   const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
 
@@ -196,9 +179,7 @@ export function Readings({
       <Tile
         name="Grid"
         {...value('grid')}
-        online={!stale && grid.state === 'up'}
-        down={!stale && grid.state === 'down'}
-        unknown={stale || grid.state === 'unknown'}
+        grid={stale ? 'unknown' : grid.state}
         lastDown={grid.since === null ? null : lastDown}
       />
     </div>

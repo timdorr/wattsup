@@ -4,13 +4,15 @@ import type { Values } from '../model'
 
 import { readingText, tooltipPosition } from './selection'
 
-const rows = [
-  ['solar', 'Solar', 'bg-solar'],
-  ['home', 'Home', 'bg-home'],
-  ['battery', 'Battery', 'bg-battery'],
-  ['grid', 'Grid', 'bg-grid'],
-  ['soc', 'Battery level', 'bg-battery'],
-] as const
+export const labels = {
+  solar: { name: 'Solar', color: 'bg-solar' },
+  home: { name: 'Home', color: 'bg-home' },
+  battery: { name: 'Battery', color: 'bg-battery' },
+  grid: { name: 'Grid', color: 'bg-grid' },
+  soc: { name: 'Battery level', color: 'bg-battery' },
+}
+
+const rows = Object.keys(labels) as (keyof Values)[]
 
 interface Props {
   plot: HTMLElement
@@ -77,11 +79,11 @@ export function InspectionTooltip({
       {aggregate && <div className="mt-[0.2em] text-[0.9em] text-muted">{aggregate}</div>}
 
       <dl className="mt-[0.8em] grid gap-[0.52em]">
-        {rows.map(([key, label, color]) => (
+        {rows.map((key) => (
           <div key={key} className="flex items-baseline justify-between">
             <dt className="flex items-center gap-[0.48em] text-label">
-              <span className={`size-[0.57em] rounded-full ${color}`} />
-              {label}
+              <span className={`size-[0.57em] rounded-full ${labels[key].color}`} />
+              {labels[key].name}
             </dt>
             <dd className="font-number font-bold">
               {estimates.has(key) && <span className="text-muted">≈ </span>}

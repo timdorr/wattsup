@@ -1,11 +1,10 @@
-import { useId, useMemo } from 'react'
+import { useId } from 'react'
 
 import type { Values } from '../model'
-import type { Thresholds } from '../thresholds'
+import { powerColor, type Thresholds } from '../thresholds'
 
-import { batteryGradient } from './batteryGradient'
 import { trace } from './geometry'
-import type { Traces } from './series'
+import type { Series } from './series'
 
 const colors = {
   solar: 'text-solar',
@@ -15,8 +14,34 @@ const colors = {
   soc: 'text-battery',
 }
 
+function batteryGradient(thresholds: Thresholds, y: (watts: number) => number) {
+  const [discharging, heavyDischarge] = thresholds.dischargingW
+  const [charging, heavyCharge] = thresholds.chargingW
+
+  // The scale may clip either end. Keep the gradient endpoints at the real
+  // thresholds even outside the viewBox so the same watts always match.
+  const y1 = y(heavyDischarge)
+  const y2 = y(-heavyCharge)
+  const levels = [
+    heavyDischarge,
+    discharging,
+    discharging / 4,
+    0,
+    -charging / 4,
+    -charging,
+    -heavyCharge,
+  ]
+
+  const stops = levels.map((watts) => ({
+    offset: (y(watts) - y1) / (y2 - y1),
+    color: powerColor('Battery', watts, thresholds),
+  }))
+
+  return { y1, y2, stops }
+}
+
 interface TraceProps {
-  traces: Traces
+  data: Series
   series: keyof Values
   x: (at: number) => number
   y: (value: number) => number
@@ -27,31 +52,8 @@ interface TraceProps {
   showTip: boolean
 }
 
-function BatteryScale({
-  id,
-  scale,
-}: {
-  id: string
-  scale: ReturnType<typeof batteryGradient>
-}) {
-  return (
-    <linearGradient
-      id={id}
-      gradientUnits="userSpaceOnUse"
-      x1="0"
-      x2="0"
-      y1={scale.y1}
-      y2={scale.y2}
-    >
-      {scale.stops.map(({ offset, color }) => (
-        <stop key={color} offset={offset} className={color} stopColor="currentColor" />
-      ))}
-    </linearGradient>
-  )
-}
-
 export function Trace(props: TraceProps) {
-  const { traces, series, x, y, width, height, bucketMs, thresholds, showTip } = props
+  const { data, series, x, y, width, height, bucketMs, thresholds, showTip } = props
   const id = useId()
   const gradient = series === 'battery' ? batteryGradient(thresholds, y) : null
   const fade = series === 'solar' || series === 'soc'
@@ -59,81 +61,75 @@ export function Trace(props: TraceProps) {
   const baseline = gradient ? y(0) : height
   const stroke = gradient ? `url(#${id})` : 'currentColor'
 
-  const { line, fill, spikes, tip } = useMemo(
-    () => trace(traces[series], x, y, baseline),
-    [traces, series, x, y, baseline],
-  )
+  const { line, fill, spikes, tip } = trace(data, x, y, baseline)
 
   return (
-    <g className={colors[series]}>
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        className="overflow-visible"
-      >
-        {fade && (
-          <>
-            <defs>
-              <linearGradient id={id} x2="0" y2="1">
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className={`overflow-visible ${colors[series]}`}
+    >
+      {(fade || gradient) && (
+        <>
+          <linearGradient
+            id={id}
+            gradientUnits={gradient ? 'userSpaceOnUse' : 'objectBoundingBox'}
+            x2="0"
+            y1={gradient?.y1}
+            y2={gradient?.y2 ?? 1}
+          >
+            {gradient ? (
+              gradient.stops.map(({ offset, color }) => (
+                <stop key={color} offset={offset} className={color} stopColor="currentColor" />
+              ))
+            ) : (
+              <>
                 <stop stopColor="currentColor" stopOpacity="0.22" />
                 <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-              </linearGradient>
-            </defs>
+              </>
+            )}
+          </linearGradient>
 
-            <path d={fill} fill={`url(#${id})`} />
-          </>
-        )}
+          <path d={fill} fill={`url(#${id})`} fillOpacity={gradient ? 0.1 : 1} />
+        </>
+      )}
 
-        {gradient && (
-          <>
-            <defs>
-              <BatteryScale id={id} scale={gradient} />
-            </defs>
-
-            <path d={fill} fill={stroke} fillOpacity="0.1" />
-          </>
-        )}
-
-        {spikes && (
-          <path
-            d={spikes}
-            stroke={stroke}
-            vectorEffect="non-scaling-stroke"
-            className={dense ? 'stroke-1 opacity-30' : 'stroke-[1.2px] opacity-50'}
-          />
-        )}
-
+      {spikes && (
         <path
-          d={line}
-          fill="none"
+          d={spikes}
           stroke={stroke}
           vectorEffect="non-scaling-stroke"
-          className={
-            dense
-              ? 'stroke-[0.14rem] narrow:stroke-[1.25px]'
-              : 'stroke-[0.175rem] narrow:stroke-[1.8px]'
-          }
-          strokeLinejoin="round"
-          strokeLinecap="round"
+          className={dense ? 'stroke-1 opacity-30' : 'stroke-[1.2px] opacity-50'}
         />
+      )}
 
-        {/* Round caps on a zero-length stroke keep the endpoint circular
-            under nonuniform scaling and sample the line's gradient at its y. */}
-        {showTip && tip && (
-          <g
-            strokeLinecap="round"
-            className="stroke-canvas stroke-[0.9rem] narrow:stroke-[9px]"
-          >
-            <path d={`M${tip.x} ${tip.y}h0`} vectorEffect="non-scaling-stroke" />
-            <path
-              d={`M${tip.x} ${tip.y}h0`}
-              stroke={stroke}
-              vectorEffect="non-scaling-stroke"
-              className="stroke-[0.66rem] narrow:stroke-[6px]"
-            />
-          </g>
-        )}
-      </svg>
-    </g>
+      <path
+        d={line}
+        fill="none"
+        stroke={stroke}
+        vectorEffect="non-scaling-stroke"
+        className={
+          dense
+            ? 'stroke-[0.14rem] narrow:stroke-[1.25px]'
+            : 'stroke-[0.175rem] narrow:stroke-[1.8px]'
+        }
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+
+      {/* Round caps on a zero-length stroke keep the endpoint circular
+          under nonuniform scaling and sample the line's gradient at its y. */}
+      {showTip && tip && (
+        <g strokeLinecap="round" className="stroke-canvas stroke-[0.9rem] narrow:stroke-[9px]">
+          <path d={`M${tip.x} ${tip.y}h0`} vectorEffect="non-scaling-stroke" />
+          <path
+            d={`M${tip.x} ${tip.y}h0`}
+            stroke={stroke}
+            vectorEffect="non-scaling-stroke"
+            className="stroke-[0.66rem] narrow:stroke-[6px]"
+          />
+        </g>
+      )}
+    </svg>
   )
 }

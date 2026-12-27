@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { BatteryPrediction } from '../model'
 import type { RangeKey } from '../ranges'
 
-import { formatCountdown, formatDuration } from './duration'
 import { Icon } from './icons'
 
 const messages = {
@@ -22,6 +21,21 @@ interface Props {
   clock: Intl.DateTimeFormat
 }
 
+function duration(hours: number, compact = false) {
+  if (!Number.isFinite(hours) || hours < 0) return ''
+  if (hours < 1 / 60) return '<1m'
+
+  const minutes = Math.round(hours * 60)
+  const whole = Math.floor(minutes / 60)
+  const rest = String(minutes % 60).padStart(2, '0')
+  if (compact) return `${whole}:${rest}`
+  if (minutes < 60) return minutes + 'm'
+  if (whole < 24) return `${whole}h ${rest}m`
+
+  const rounded = Math.round(hours)
+  return `${Math.floor(rounded / 24)}d ${rounded % 24}h`
+}
+
 function windowEstimate(
   schedule: Moving['gridCharge'],
   now: number,
@@ -36,14 +50,14 @@ function windowEstimate(
   const time = clock.format(startsAt).replace(':00', '')
   const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
   const level = Math.round(projectedSoc) + '%'
-  const duration = hours === 0 ? '0:00' : formatCountdown(hours)
-  const detail = hours === 0 ? '0m' : formatDuration(hours)
+  const remaining = hours === 0 ? '0:00' : duration(hours, true)
+  const detail = hours === 0 ? '0m' : duration(hours)
 
   return {
     enough,
     time,
     level,
-    label: `${level} at ${shortTime} (${duration} ${enough ? 'left' : 'short'})`,
+    label: `${level} at ${shortTime} (${remaining} ${enough ? 'left' : 'short'})`,
     description: `${level} at ${time}. ${detail} ${enough ? 'left above reserve' : 'short of grid charging'}`,
     detail,
   }
@@ -76,14 +90,33 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
 
   const charging = prediction.state === 'charging'
   const target = charging && prediction.targetSoc === 100 ? 'full' : prediction.targetSoc + '%'
-  const duration = formatCountdown(prediction.hoursRemaining)
+  const remaining = duration(prediction.hoursRemaining)
   const comparison = windowEstimate(prediction.gridCharge, now, clock)
   const description = comparison
-    ? `${formatDuration(prediction.hoursRemaining)} to ${target}. ${comparison.description}.`
+    ? `${remaining} to ${target}. ${comparison.description}.`
     : undefined
 
-  const power = Math.abs(prediction.averagePowerKw).toFixed(1)
-  const energy = prediction.remainingKwh.toFixed(1)
+  const details = [
+    [
+      `Weighted ${charging ? 'charge' : 'discharge'} (${range})`,
+      Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW',
+    ],
+    [
+      charging ? `Energy until ${target}` : 'Available above reserve',
+      prediction.remainingKwh.toFixed(1) + ' kWh',
+    ],
+    ['Estimated time remaining', remaining],
+  ]
+  if (comparison) {
+    details.push(
+      ['Grid charging starts', comparison.time],
+      ['Projected battery level', comparison.level],
+      [
+        `${comparison.enough ? 'Runtime' : 'Shortfall'} at ${comparison.time}`,
+        comparison.detail,
+      ],
+    )
+  }
 
   return (
     <div
@@ -112,7 +145,7 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
           className={`flex items-center gap-8 ${charging ? 'text-battery' : 'text-warning'}`}
         >
           <Icon name={charging ? 'up' : 'down'} className="size-24 narrow:size-32" />
-          {duration} to {target}
+          {duration(prediction.hoursRemaining, true)} to {target}
         </span>
 
         {comparison && (
@@ -141,63 +174,28 @@ function Estimate({ prediction, range, clock, now, sidebar }: Props & { predicti
             narrow:top-full narrow:bottom-auto narrow:left-0 narrow:w-full narrow:text-meta
             ${sidebar ? 'left-0 top-full w-full' : 'right-0 bottom-full w-474'}`}
         >
-          <div className="flex justify-between">
-            <dt>
-              {charging ? 'Weighted charge' : 'Weighted discharge'} ({range})
-            </dt>
-            <dd className="font-bold text-ink">{power} kW</dd>
-          </div>
-
-          <div className="flex justify-between">
-            <dt>{charging ? `Energy until ${target}` : 'Available above reserve'}</dt>
-            <dd className="font-bold text-ink">{energy} kWh</dd>
-          </div>
-
-          <div className="flex justify-between">
-            <dt>Estimated time remaining</dt>
-            <dd className="font-bold text-ink">{formatDuration(prediction.hoursRemaining)}</dd>
-          </div>
-
-          {comparison && (
-            <>
-              <div className="flex justify-between">
-                <dt>Grid charging starts</dt>
-                <dd className="font-bold text-ink">{comparison.time}</dd>
-              </div>
-
-              <div className="flex justify-between">
-                <dt>Projected battery level</dt>
-                <dd className="font-bold text-ink">{comparison.level}</dd>
-              </div>
-
-              <div className="flex justify-between">
-                <dt>
-                  {comparison.enough ? 'Runtime' : 'Shortfall'} at {comparison.time}
-                </dt>
-                <dd className="font-bold text-ink">{comparison.detail}</dd>
-              </div>
-            </>
-          )}
+          {details.map(([label, value]) => (
+            <div key={label} className="flex justify-between">
+              <dt>{label}</dt>
+              <dd className="font-bold text-ink">{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
     </div>
   )
 }
 
-export function Prediction({ prediction, range, clock, now, sidebar }: Props) {
+export function Prediction(props: Props) {
+  const { prediction, sidebar } = props
+
   return (
     <div
       className={`h-42 text-caption narrow:h-88 max-[350px]:text-scale
         max-[380px]:relative max-[380px]:order-last max-[380px]:w-full ${sidebar ? 'w-full' : ''}`}
     >
       {'hoursRemaining' in prediction ? (
-        <Estimate
-          sidebar={sidebar}
-          prediction={prediction}
-          range={range}
-          clock={clock}
-          now={now}
-        />
+        <Estimate {...props} prediction={prediction} />
       ) : (
         prediction.state !== 'unavailable' && (
           <div className="flex h-full items-center text-muted">
