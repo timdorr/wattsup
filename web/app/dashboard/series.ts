@@ -42,27 +42,6 @@ export function hasReading(bucket: Bucket) {
   return fields.some((key) => bucket[key] !== null)
 }
 
-// A missing meter does not break a run while another measurement
-// (including zero) is still present. Only the site-wide gap limit applies.
-function siteRuns(history: Bucket[], maxSpan: number) {
-  const runs: Bucket[][] = []
-  let current: Bucket[] = []
-
-  for (const bucket of history) {
-    if (!hasReading(bucket)) continue
-
-    const previous = current.at(-1)
-    if (!previous || bucket.at - previous.at > maxSpan) {
-      current = []
-      runs.push(current)
-    }
-
-    current.push(bucket)
-  }
-
-  return runs
-}
-
 function buildSeries(
   runs: Bucket[][],
   key: keyof Values,
@@ -100,14 +79,9 @@ function buildSeries(
   return result
 }
 
-export function buildTraces(
-  history: Bucket[],
-  bucketMs: number,
-  gapMs: number,
-  end: number,
-): Traces {
-  const maxSpan = bucketMs + Math.min(gapMs, 2 * bucketMs)
-  const runs = siteRuns(history, maxSpan)
+export function buildTraces(history: Bucket[], bucketMs: number, end: number): Traces {
+  // Keep one curve per meter across outages, bounded by its actual readings.
+  const runs = [history]
   const series = (key: keyof Values) => buildSeries(runs, key, bucketMs, end, history.at(-1))
 
   return {

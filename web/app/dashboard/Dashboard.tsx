@@ -50,8 +50,8 @@ export function Dashboard({
   const status = { snapshot, now, power, stale, reconnecting, clock }
   const axis = timeline(range, end, timeZone)
   const traces = useMemo(
-    () => buildTraces(history, axis.bucketMs, snapshot.chartGapMs, end),
-    [history, axis.bucketMs, snapshot.chartGapMs, end],
+    () => buildTraces(history, axis.bucketMs, end),
+    [history, axis.bucketMs, end],
   )
 
   const chart = { snapshot, axis, traces, stale, sidebar: !weatherUrl }

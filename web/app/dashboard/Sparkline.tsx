@@ -15,9 +15,9 @@ export function Sparkline({ points, field, color, peak }: Props) {
   const limit = peak ?? Math.max(...points.map((point) => point[field] ?? 0))
   if (!limit) return null
 
-  const path = points.map((point, index) => {
+  const path = points.flatMap((point, index) => {
     const watts = point[field]
-    if (watts === null) return null
+    if (watts === null) return []
 
     return { x: (400 * index) / (points.length - 1), y: 48 - (46 * watts) / limit }
   })
