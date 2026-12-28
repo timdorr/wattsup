@@ -159,12 +159,13 @@ export async function today(): Promise<TodaySlot[]> {
 
 export async function outages(): Promise<Outage[]> {
   // Two consecutive full frames confirm either state, so a gap can't start or end an outage.
+  // Late readings get three seconds to complete the newest frame.
   return sql<Outage[]>`
     WITH frame AS (
       SELECT bucket, grid_on, lag(bucket) OVER w AS previous, lag(grid_on) OVER w AS was_on
       FROM site_power
       WHERE bucket BETWEEN (SELECT min(bucket) FROM site_power WHERE NOT grid_on)
-        AND now() - INTERVAL '5 seconds'
+        AND now() - INTERVAL '8 seconds'
       WINDOW w AS (ORDER BY bucket)
     ), confirmed AS (
       SELECT

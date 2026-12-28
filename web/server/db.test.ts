@@ -103,21 +103,28 @@ test('imports and exports are counted separately, for as long as each was measur
 })
 
 test('isolated readings of zero grid power are not an outage', async () => {
-  await record('11' + '0' + '.'.repeat(660) + '0' + '.1010.0')
+  await record('110..0.1010.0.')
+
+  expect(await db.outages()).toEqual([])
+})
+
+test('a frame still receiving readings does not confirm an outage', async () => {
+  await record('110')
+  for (const device of inverters) await insert(Date.now(), device, { ...steady, 169: 0 })
 
   expect(await db.outages()).toEqual([])
 })
 
 test('an outage lasts through a gap and a single frame with grid power', async () => {
-  const at = await record('11.000..............0.1.00100.1.11')
+  const at = await record('11.000..............0.1.00100.1.11.')
 
   expect(await db.outages()).toEqual([{ start: at(3), lastDown: at(29), end: at(32) }])
 })
 
 test('an outage stays open while there are no readings', async () => {
-  const at = await record('1100.1........')
+  const at = await record('11000.1........')
 
-  expect(await db.outages()).toEqual([{ start: at(2), lastDown: at(4), end: null }])
+  expect(await db.outages()).toEqual([{ start: at(2), lastDown: at(5), end: null }])
 })
 
 test('readings dated in the future are ignored', async () => {
