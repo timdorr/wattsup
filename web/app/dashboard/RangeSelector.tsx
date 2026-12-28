@@ -1,13 +1,13 @@
-import { parseRange, rangeOptions, rangeSpec, type RangeKey } from '../ranges'
+import { parseRange, rangeKeys, ranges, type RangeKey } from '../ranges'
 
-interface Props {
+export interface SelectorProps {
   range: RangeKey
-  onRangeChange: (range: RangeKey) => void
   pendingRange: RangeKey | null
   loading: boolean
+  onRangeChange: (range: RangeKey) => void
 }
 
-export function RangeSelector({ range, onRangeChange, pendingRange, loading }: Props) {
+export function RangeSelector({ range, pendingRange, loading, onRangeChange }: SelectorProps) {
   const busy = pendingRange !== null || loading
 
   return (
@@ -21,9 +21,9 @@ export function RangeSelector({ range, onRangeChange, pendingRange, loading }: P
           hover:border-muted focus-visible:outline-2 focus-visible:outline-home
           narrow:w-auto narrow:rounded-lg narrow:pl-20 narrow:pr-50 narrow:text-meta"
       >
-        {rangeOptions.map((key) => (
+        {rangeKeys.map((key) => (
           <option key={key} value={key}>
-            {rangeSpec(key).label}
+            {ranges[key].label}
           </option>
         ))}
       </select>

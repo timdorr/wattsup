@@ -1,100 +1,83 @@
-import type { PowerChannel, Grid } from '../model'
-import { powerColor, type Thresholds } from '../thresholds'
+import type { Power } from '../../server/db'
+import { channels, direction } from '../charts/channels'
+import { gridState, isFresh } from '../freshness'
+import { powerColor } from '../thresholds'
 
+import { clock } from './clock'
 import { Icon } from './icons'
 import type { StatusProps } from './Status'
 
-const colors = {
-  Solar: 'text-solar',
-  Home: 'text-home',
-  Battery: 'text-battery',
-  Grid: 'text-grid',
-}
-
 const wholeWatts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
-type Channel = keyof typeof colors
-
-function direction(name: Channel, watts: number) {
-  if (!watts) return 'Idle'
-
-  switch (name) {
-    case 'Solar':
-      return 'Generating'
-    case 'Home':
-      return 'Consuming'
-    case 'Battery':
-      return watts > 0 ? 'Discharging' : 'Charging'
-    case 'Grid':
-      return watts > 0 ? 'Importing' : 'Exporting'
-  }
-}
-
 interface TileProps {
-  name: Channel
-  thresholds: Thresholds
-  watts: number | null
-  lastReading: string | null
-  grid?: Grid['state']
-  lastDown?: string | null
+  channel: keyof Power
+  sample?: { value: number; at: number }
+  now: number
+  grid?: ReturnType<typeof gridState>
+  lastDown?: number
 }
 
-function Value({ watts, grid, lastReading, name, thresholds }: TileProps) {
+function Value({ channel, sample, now, grid }: TileProps) {
   if (grid === 'down') return <span className="text-power text-outage">Down</span>
 
-  if (watts === null) {
-    if (grid === 'unknown') {
+  if (!sample) {
+    if (grid) {
       return <span className="text-unknown tracking-[-0.03em] text-warning">Unknown</span>
     }
 
     return <span className="ml-5 text-missing tracking-[-0.02em] text-muted">N/A</span>
   }
 
-  const color = lastReading ? 'text-muted' : powerColor(name, watts, thresholds)
+  const color = isFresh(sample, now) ? powerColor(channel, sample.value) : 'text-muted'
 
   return (
     <span className="flex items-baseline gap-24 narrow:gap-14">
       <span
         className={`text-power transition-colors duration-300 motion-reduce:transition-none ${color}`}
       >
-        {(Math.abs(watts) / 1000).toFixed(1)}
+        {(Math.abs(sample.value) / 1000).toFixed(1)}
       </span>
       <span className="font-sans text-unit font-normal tracking-[-0.02em] text-muted">kW</span>
     </span>
   )
 }
 
-function Detail({ name, watts, grid, lastDown }: TileProps) {
+function Detail({ channel, sample, grid, lastDown }: TileProps) {
   if (grid === 'down') return '0 W detected'
 
   if (grid === 'unknown' && lastDown) {
-    return <span className="text-caption text-warning">Last confirmed down {lastDown}</span>
+    return (
+      <span className="text-caption text-warning">
+        Last confirmed down {clock.format(lastDown)}
+      </span>
+    )
   }
 
-  if (watts === null) return 'No reading'
+  if (!sample) return 'No reading'
 
   return (
     <span
       className="flex items-baseline gap-14 whitespace-nowrap
         narrow:gap-8 narrow:text-caption max-[350px]:flex-col"
     >
-      <span>{direction(name, watts)}</span>
+      <span>{direction(channel, sample.value)}</span>
 
       <span aria-hidden="true" className="text-muted max-[350px]:hidden">
         ·
       </span>
 
       <span className="font-number text-meta text-muted narrow:text-caption">
-        {wholeWatts.format(Math.abs(watts))} W
+        {wholeWatts.format(Math.abs(sample.value))} W
       </span>
     </span>
   )
 }
 
 function Tile(props: TileProps) {
-  const { name, watts, grid, lastReading } = props
-  const down = grid === 'down'
-  const showUnknown = grid === 'unknown' && watts !== null
+  const { channel, sample, now, grid } = props
+  const { name, color } = channels[channel]
+  const lastReading =
+    sample && !isFresh(sample, now) && `Last known reading at ${clock.format(sample.at)}`
 
   return (
     <section
@@ -104,12 +87,12 @@ function Tile(props: TileProps) {
       <h2
         className={`flex h-40 items-center gap-14 pb-4
           font-heading text-title font-bold narrow:gap-10
-          ${down ? 'text-outage' : colors[name]}`}
+          ${grid === 'down' ? 'text-outage' : color}`}
       >
-        <Icon name={name} className="size-40" />
+        <Icon name={channel} className="size-40" />
         {name}
 
-        {lastReading && !down && (
+        {lastReading && (
           <span className="text-warning" title={lastReading}>
             <Icon name="clock" className="size-28 narrow:size-26" />
             <span className="sr-only">{lastReading}</span>
@@ -123,7 +106,7 @@ function Tile(props: TileProps) {
           </span>
         )}
 
-        {showUnknown && (
+        {grid === 'unknown' && sample && (
           <span className="text-legend text-warning narrow:text-caption">Unknown</span>
         )}
       </h2>
@@ -146,41 +129,24 @@ function Tile(props: TileProps) {
   )
 }
 
-export function Readings({ snapshot, power, now, stale, clock }: StatusProps) {
-  const { grid, thresholds, recentPower } = snapshot
-  const lastDown = grid.lastDown !== null ? clock.format(grid.lastDown) : null
-
-  function value(key: PowerChannel) {
-    const sample = recentPower[key]
-    const beforeOutage =
-      key === 'grid' && grid.since !== null && sample && sample.at < grid.since
-    if (!sample || sample.at > now || beforeOutage) {
-      return { watts: null, lastReading: null, thresholds }
-    }
-
-    const lastReading = power.delayed.includes(key)
-      ? `Last known reading at ${clock.format(sample.at)}`
-      : null
-
-    return { watts: sample.watts, lastReading, thresholds }
-  }
-
+export function Readings({ latest, outage, now }: StatusProps) {
   return (
     <div
       className="grid grid-cols-4 border-b-[0.1rem] border-line p-(--reading-padding)
         phone:grid-cols-2 phone:gap-y-40"
     >
-      <Tile name="Solar" {...value('solar')} />
+      <Tile channel="solar" sample={latest.solar} now={now} />
 
-      <Tile name="Home" {...value('home')} />
+      <Tile channel="home" sample={latest.home} now={now} />
 
-      <Tile name="Battery" {...value('battery')} />
+      <Tile channel="battery" sample={latest.battery} now={now} />
 
       <Tile
-        name="Grid"
-        {...value('grid')}
-        grid={stale ? 'unknown' : grid.state}
-        lastDown={grid.since === null ? null : lastDown}
+        channel="grid"
+        sample={latest.grid}
+        now={now}
+        grid={gridState(latest, outage, now)}
+        lastDown={outage?.lastDown}
       />
     </div>
   )

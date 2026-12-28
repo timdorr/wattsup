@@ -1,79 +1,54 @@
-import { powerChannels, type PowerChannel, type RecentPower, type Snapshot } from '../model'
+import type { Latest, Outage } from '../../server/db'
+import { channels } from '../charts/channels'
+import { gridState, type powerStatus } from '../freshness'
+import { timeZone } from '../time'
 
+import { clock } from './clock'
 import { Icon } from './icons'
 
-const warningMs = 15_000
-
-// The dashboard keeps the last value even when the aligned live frame has
-// gone stale. A new SOC or another channel cannot reset a missing meter's age.
-export function powerStatus(power: RecentPower, now: number, watchingSince: number) {
-  const delayed: PowerChannel[] = []
-  let latest: number | null = null
-
-  for (const key of powerChannels) {
-    const sample = power[key]
-    const at = sample && sample.at <= now ? sample.at : null
-    if (at !== null && (latest === null || at > latest)) latest = at
-
-    // Give a channel without its first sample the same startup grace period.
-    if (now - (at ?? watchingSince) >= warningMs) delayed.push(key)
-  }
-
-  const unavailable = now - (latest ?? watchingSince) >= warningMs
-  return { latest, delayed, unavailable }
-}
-
 function elapsed(milliseconds: number) {
-  const minutes = Math.max(0, Math.floor(milliseconds / 60_000))
+  const minutes = Math.floor(milliseconds / 60_000)
+  const hours = Math.floor(minutes / 60)
 
-  if (minutes < 1) return `${Math.max(0, Math.floor(milliseconds / 1000))} sec`
-  if (minutes < 60) return `${minutes} min`
-  if (minutes >= 1440) return `${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h`
-
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+  if (minutes < 1) return `${Math.floor(milliseconds / 1000)} sec`
+  if (hours < 1) return `${minutes} min`
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
 export interface StatusProps {
-  snapshot: Snapshot
+  latest: Latest
+  outage: Outage | null
   power: ReturnType<typeof powerStatus>
   now: number
-  stale: boolean
   reconnecting: boolean
-  clock: Intl.DateTimeFormat
 }
 
-function banner({ now, snapshot, power, stale, reconnecting, clock }: StatusProps) {
-  const { grid } = snapshot
-
-  if (!stale && grid.state === 'down' && grid.since !== null) {
+function banner({ latest, outage, power, now, reconnecting }: StatusProps) {
+  if (outage && gridState(latest, outage, now) === 'down') {
     return {
       title: 'Grid outage',
-      detail: `Since ${clock.format(grid.since)}`,
-      duration: elapsed(now - grid.since),
+      detail: `Since ${clock.format(outage.start)}`,
+      duration: elapsed(now - outage.start),
       style: 'bg-outage/15 text-outage',
       icon: 'warning' as const,
     }
   }
 
-  if (!power.delayed.length) return null
+  const { newest, delayed, unavailable } = power
+  if (!delayed.length) return null
 
   const warning = { style: 'bg-warning/15 text-warning', icon: 'clock' as const }
-  if (power.unavailable) {
-    const last = power.latest
-    return {
-      ...warning,
-      title: reconnecting ? 'Connection interrupted' : 'Data unavailable',
-      detail: last === null ? 'Waiting for readings' : `Last reading ${clock.format(last)}`,
-      duration: last === null ? null : `${elapsed(now - last)} ago`,
-    }
+  if (!unavailable) {
+    const detail = delayed.map((channel) => channels[channel].name).join(', ')
+    return { ...warning, title: 'Data delayed', detail, duration: null }
   }
 
-  const names = power.delayed.map((key) => key[0].toUpperCase() + key.slice(1))
   return {
     ...warning,
-    title: 'Data delayed',
-    detail: names.join(', '),
-    duration: null,
+    title: reconnecting && newest !== null ? 'Connection interrupted' : 'Data unavailable',
+    detail: newest === null ? 'Waiting for readings' : `Last reading ${clock.format(newest)}`,
+    duration: newest === null ? null : `${elapsed(now - newest)} ago`,
   }
 }
 
@@ -108,18 +83,16 @@ export function IncidentBanner(props: StatusProps) {
   )
 }
 
-export function Footer({ snapshot, now, power, reconnecting }: StatusProps) {
-  const { timeZone, reading } = snapshot
-  const time = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'medium' })
+const time = new Intl.DateTimeFormat('en-US', { timeZone, timeStyle: 'medium' })
+
+export function Footer({ power, now, reconnecting }: StatusProps) {
+  const { newest, delayed, unavailable } = power
 
   let label = 'Live'
   if (reconnecting) label = 'Reconnecting'
-  else if (power.unavailable) label = 'Stale'
-  else if (power.latest === null) label = 'Waiting'
-  else if (power.delayed.length) label = 'Delayed'
-
-  const live = label === 'Live'
-  const at = power.unavailable ? now : (reading?.at ?? power.latest ?? now)
+  else if (newest === null) label = 'Waiting'
+  else if (unavailable) label = 'Stale'
+  else if (delayed.length) label = 'Delayed'
 
   return (
     <footer
@@ -143,7 +116,7 @@ export function Footer({ snapshot, now, power, reconnecting }: StatusProps) {
 
       <span
         className={`flex items-center gap-8 font-heading text-caption font-bold
-          ${live ? 'text-battery' : 'text-warning'}`}
+          ${label === 'Live' ? 'text-battery' : 'text-warning'}`}
       >
         <span className="grid size-24 place-items-center rounded-full bg-current/15">
           <span className="size-12 rounded-full bg-current" />
@@ -152,7 +125,7 @@ export function Footer({ snapshot, now, power, reconnecting }: StatusProps) {
       </span>
 
       <time className="border-l border-line pl-18 text-tick text-label narrow:pl-14 narrow:text-clock">
-        {time.format(at)}
+        {time.format(unavailable || newest === null ? now : newest)}
       </time>
     </footer>
   )

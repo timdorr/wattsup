@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 interface Props {
-  sidebar: boolean
   centered?: boolean
   label: string
   children: ReactNode
@@ -10,13 +9,12 @@ interface Props {
   className: string
 }
 
-// A phone may have been scrolled until the heading is just above the fold.
 function reveal(tooltip: HTMLDivElement | null) {
   tooltip?.scrollIntoView({ block: 'nearest' })
 }
 
 export function BatteryDetails(props: Props) {
-  const { sidebar, centered, label, children, rows, note, className } = props
+  const { centered, label, children, rows, note, className } = props
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -41,9 +39,7 @@ export function BatteryDetails(props: Props) {
     }
   }, [open])
 
-  // The sidebar and mobile layouts share the full width of the heading.
   const align = centered ? 'left-1/2 -translate-x-1/2 narrow:translate-x-0' : 'right-0'
-  const position = sidebar ? 'left-0 top-full w-full' : `bottom-full w-568 ${align}`
 
   return (
     <div
@@ -76,10 +72,10 @@ export function BatteryDetails(props: Props) {
           id={id}
           role="tooltip"
           ref={reveal}
-          className={`absolute z-20 rounded-xl border border-line bg-surface p-22
+          className={`absolute bottom-full z-20 w-568 rounded-xl border border-line bg-surface p-22
             text-scale leading-tight whitespace-normal text-label shadow-xl
             narrow:top-full narrow:bottom-auto narrow:left-0 narrow:w-full narrow:text-meta
-            ${position}`}
+            ${align}`}
         >
           <dl className="grid gap-12">
             {rows.map(

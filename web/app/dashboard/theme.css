@@ -36,7 +36,6 @@
   --font-heading: 'Manrope', sans-serif;
   --font-number: 'IBM Plex Sans', sans-serif;
 
-  --text-badge: 1.25rem;
   --text-scale: 1.4375rem;
   --text-tick: 1.625rem;
   --text-meta: 1.875rem;
@@ -51,7 +50,6 @@
   --text-energy: 2.125rem;
   --text-brand: 2.875rem;
   --text-unit: 2.9375rem;
-  --text-percent: 3.5625rem;
   --text-unknown: 5.125rem;
   --text-missing: 5.875rem;
   --text-power: 7.25rem;
@@ -113,7 +111,6 @@
       --level-height: clamp(4.5rem, 23vw, 6.25rem);
       --total-gap: 0.875rem;
 
-      --text-badge: 0.625rem;
       --text-scale: 0.75rem;
       --text-tick: 0.8125rem;
       --text-caption: 0.8125rem;
@@ -128,7 +125,6 @@
       --text-energy: 1.3125rem;
       --text-brand: clamp(1.125rem, 5vw, 1.5rem);
       --text-unit: 1.1875rem;
-      --text-percent: 2.125rem;
       --text-unknown: clamp(1.75rem, 8.5vw, 2rem);
       --text-missing: 2.5rem;
       --text-power: clamp(2.5rem, 12vw, 3.0625rem);

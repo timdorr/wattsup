@@ -1,14 +1,12 @@
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
 
-const api = [
-  route('api/v1/status', './routes/status.api.ts'),
-  route('events', './routes/events.api.ts'),
-  route('observation', './routes/observation.api.ts'),
-]
-
 export const routes = defineRoutes([
   index('./routes/dashboard.tsx'),
-  ...api,
-  route('wattsup', './routes/dashboard.tsx', api),
+  route('api/v1/status', './routes/status.api.ts'),
+  route('wattsup', './routes/dashboard.tsx', [
+    route('api/v1/status', './routes/status.api.ts'),
+    route('live', './routes/live.api.ts'),
+    route('chart', './routes/chart.api.ts'),
+  ]),
   route('wattsup/', './routes/redirect.api.ts'),
 ])

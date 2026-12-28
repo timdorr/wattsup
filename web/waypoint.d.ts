@@ -9,6 +9,12 @@ type Inputs = {}
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps
 
+declare module './routes/chart.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
 declare module './routes/dashboard.tsx' {
   namespace Route {
     type Module = typeof import('./routes/dashboard.tsx')
@@ -21,13 +27,7 @@ declare module './routes/dashboard.tsx' {
   }
 }
 
-declare module './routes/events.api.ts' {
-  namespace Route {
-    export type { LoaderArgs, Middleware, MiddlewareArgs }
-  }
-}
-
-declare module './routes/observation.api.ts' {
+declare module './routes/live.api.ts' {
   namespace Route {
     export type { LoaderArgs, Middleware, MiddlewareArgs }
   }
