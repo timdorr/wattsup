@@ -11,6 +11,7 @@ const steady = { 186: 3000, 187: 0, 188: 0, 178: 100, 190: 500, 169: 50, 184: 80
 
 let container: string
 let sql: postgres.Sql
+let db: typeof import('./db')
 let dashboard: typeof import('./dashboard')
 
 function docker(...args: string[]) {
@@ -41,6 +42,7 @@ beforeAll(async () => {
     await sql.unsafe(migration.split('-- migrate:down')[0])
   }
 
+  db = await import('./db')
   dashboard = await import('./dashboard')
 }, 60_000)
 
@@ -84,4 +86,22 @@ test('energy covers measured time and short gaps only', async () => {
   const { today } = await dashboard.live('5m')
   expect(today.solar).toBeCloseTo((12 * (5 + 15 + 5)) / 3600, 6)
   expect(today.imported).toBeCloseTo((2 * (5 + 15 + 5)) / 3600, 6)
+})
+
+test('isolated readings of zero grid power are not an outage', async () => {
+  await record('11' + '0' + '.'.repeat(660) + '0' + '.1010.0')
+
+  expect(await db.outages()).toEqual([])
+})
+
+test('an outage lasts through a gap and a single frame with grid power', async () => {
+  const at = await record('11.000..............0.1.00100.1.11')
+
+  expect(await db.outages()).toEqual([{ start: at(3), lastDown: at(29), end: at(32) }])
+})
+
+test('an outage stays open while there are no readings', async () => {
+  const at = await record('1100.1........')
+
+  expect(await db.outages()).toEqual([{ start: at(2), lastDown: at(4), end: null }])
 })

@@ -152,27 +152,30 @@ export async function today(): Promise<TodaySlot[]> {
 }
 
 export async function outages(): Promise<Outage[]> {
-  // Each bucket with grid activity starts a new group. Gaps leave the group intact.
+  // Two consecutive full frames confirm either state, so a gap can't start or end an outage.
   return sql<Outage[]>`
     WITH frame AS (
-      SELECT bucket, grid_on, count(*) FILTER (WHERE grid_on) OVER (ORDER BY bucket) AS outage
+      SELECT bucket, grid_on, lag(bucket) OVER w AS previous, lag(grid_on) OVER w AS was_on
       FROM site_power
-      WHERE bucket >= (SELECT min(bucket) FROM site_power WHERE NOT grid_on)
+      WHERE bucket BETWEEN (SELECT min(bucket) FROM site_power WHERE NOT grid_on)
+        AND now() - INTERVAL '5 seconds'
+      WINDOW w AS (ORDER BY bucket)
+    ), confirmed AS (
+      SELECT
+        *,
+        lead(previous) OVER w AS next,
+        count(*) FILTER (WHERE grid_on) OVER w AS outage
+      FROM frame
+      WHERE previous = bucket - INTERVAL '5 seconds' AND was_on = grid_on
+      WINDOW w AS (ORDER BY bucket)
     )
     SELECT
-      min(bucket) AS start,
+      min(previous) AS start,
       max(bucket) + INTERVAL '5 seconds' AS "lastDown",
-      (
-        SELECT bucket
-        FROM site_power AS lit
-        WHERE lit.grid_on AND lit.bucket > max(frame.bucket)
-        ORDER BY bucket
-        LIMIT 1
-      ) AS "end"
-    FROM frame
+      last(next, bucket) AS "end"
+    FROM confirmed
     WHERE NOT grid_on
     GROUP BY outage
-    HAVING count(*) >= 2
     ORDER BY 1
   `
 }
