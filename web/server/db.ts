@@ -2,6 +2,7 @@ import postgres from 'postgres'
 
 import { timeZone } from '../app/time'
 
+// Positive values mean battery discharge and grid import.
 export interface Power {
   solar: number
   home: number
@@ -9,7 +10,6 @@ export interface Power {
   grid: number
 }
 
-// Positive battery and grid values supply the home.
 export interface Frame extends Power {
   at: number
   soc: number
@@ -61,7 +61,6 @@ const sql = postgres({
     statement_timeout: 5000,
   },
   types: {
-    // Timestamps are Unix milliseconds everywhere outside of SQL.
     date: {
       to: 1184,
       from: [1184],
@@ -72,6 +71,7 @@ const sql = postgres({
 })
 
 export async function latest(): Promise<Latest> {
+  // A power total is only as fresh as its oldest input. SOC is shared across inverters.
   const rows = await sql<{ channel: Channel; value: number; at: number }[]>`
     SELECT
       channel,
@@ -143,9 +143,8 @@ export async function today(): Promise<TodaySlot[]> {
   `
 }
 
-// An outage is two or more dark frames in a row. Missing frames neither
-// start nor end one.
 export async function outages(): Promise<Outage[]> {
+  // Each bucket with grid activity starts a new group. Gaps leave the group intact.
   return sql<Outage[]>`
     WITH frame AS (
       SELECT bucket, grid_on, count(*) FILTER (WHERE grid_on) OVER (ORDER BY bucket) AS outage

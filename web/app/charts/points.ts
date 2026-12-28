@@ -4,11 +4,13 @@ import { ranges, slotOf, type RangeKey } from '../ranges'
 
 export function mergePoints(chart: Chart | undefined, tail: Point[], range: RangeKey) {
   const { slotMs, windowMs } = ranges[range]
+
+  // Replace overlapping slots, including the chart's last partial average.
   const first = tail.length ? slotOf(tail[0].at, slotMs) : Infinity
   const older = chart?.points.filter(({ at }) => slotOf(at, slotMs) < first) ?? []
   const points = [...older, ...tail]
 
-  // One point before the window carries the lines to the left edge.
+  // Keep the preceding point so lines reach the left edge between samples.
   const start = (points.at(-1)?.at ?? 0) - windowMs - slotMs
   return points.filter(({ at }) => at > start)
 }
@@ -22,13 +24,11 @@ export function nearest(points: Point[], at: number): Point | undefined {
   return closest
 }
 
-// A selection ends when its point leaves the window.
 export function selected(points: Point[], cursor: { at: number } | null) {
   if (cursor && cursor.at >= points[0]?.at) return nearest(points, cursor.at)
 }
 
-// Whole percentages form a staircase. Draw through the middle of each step,
-// but keep both ends of the line and the flat part of a long hold.
+// Inverters report whole percentages. Center short steps and keep long plateaus flat.
 export function chargeTrend(points: Point[]) {
   const shoulder = 5 * 60_000
   const trend: Point[] = []

@@ -64,5 +64,4 @@ export function chargeColor(soc: number) {
   return color(soc, level)
 }
 
-// Watts at which the battery line changes color, from heavy discharge to heavy charge.
 export const batteryStops = [15_000, 5_000, 1_250, 0, -1_250, -5_000, -15_000]

@@ -9,7 +9,6 @@ interface Props {
   className: string
 }
 
-// A phone may have been scrolled until the heading is just above the fold.
 function reveal(tooltip: HTMLDivElement | null) {
   tooltip?.scrollIntoView({ block: 'nearest' })
 }

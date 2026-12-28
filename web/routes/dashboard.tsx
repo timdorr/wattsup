@@ -21,7 +21,7 @@ export async function loader({ search, store }: Route.LoaderArgs<AppStore>) {
   return response({ range, weatherUrl }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
-// Both times come from the viewer's clock, so it does not have to be right.
+// Use elapsed time to age the server's readings between successful polls.
 function useElapsed(since = 0) {
   const [time, setTime] = useState(0)
 
@@ -40,7 +40,7 @@ export default function DashboardRoute({ data }: Route.Props) {
   const elapsed = useElapsed(query.fulfilledTimeStamp)
   const now = live ? live.now + elapsed : (query.startedTimeStamp ?? 0)
 
-  // After a break in the live updates, the points before their tail are missing too.
+  // Retry history sooner if the live window no longer overlaps the chart.
   const { currentData: chart } = queries.chart.useQueryState(range)
   const behind = !chart || (live && live.now - chart.now > tailMs)
   queries.chart.useQuerySubscription(range, { pollingInterval: behind ? 1000 : 60_000 })
@@ -52,7 +52,6 @@ export default function DashboardRoute({ data }: Route.Props) {
     : null
 
   function changeRange(next: RangeKey) {
-    // Keep the other search parameters and the fragment of a bookmarked URL.
     const url = new URL(location.href)
     if (next === defaultRange) url.searchParams.delete('range')
     else url.searchParams.set('range', next)

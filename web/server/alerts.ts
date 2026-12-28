@@ -42,7 +42,7 @@ function checkData(state: State, now: number) {
 function checkGrid(state: State, newest: Outage | null, battery: string) {
   const saved = state.outage
 
-  // Late readings can erase the saved outage and leave an older one as the newest.
+  // Backfill can invalidate an outage. Don't replay the previous one.
   if (!newest || (saved && newest.lastDown < saved.start)) return
 
   const known = saved !== null && newest.start <= saved.lastDown
@@ -84,7 +84,7 @@ export function createAlerts(
 
     const lastReading = latest && Math.max(...Object.values(latest).map(({ at }) => at))
 
-    // Whatever is going on at the first check is not news.
+    // The first successful poll sets the baseline for future alerts.
     if (!state) {
       if (!lastReading || !outages) return
       const dataLostSince = now - lastReading < 30_000 ? null : lastReading
@@ -108,7 +108,7 @@ export function createAlerts(
       const text = state.unsent[kind]
       if (!text) continue
 
-      // The error is dropped because it can contain the webhook URL.
+      // Network errors can expose the secret webhook URL.
       const status = await send(text).catch(() => 0)
       if ([0, 408, 429].includes(status) || status >= 500) continue
 

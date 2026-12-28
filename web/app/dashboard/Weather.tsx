@@ -1,7 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 
-// On a phone, a swipe over the map would pan it and trap the page. A tap hands
-// control to the map until the viewer scrolls again.
+// Let swipes scroll the page until the user taps the map.
 function TouchGuard() {
   const [active, setActive] = useState(false)
 

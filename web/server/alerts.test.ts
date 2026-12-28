@@ -19,7 +19,6 @@ let slack: number
 let delivered: string[]
 let check: (now: number) => Promise<void>
 
-// Starting again with the same file is a restart.
 function start() {
   let now = 0
 

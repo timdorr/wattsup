@@ -7,7 +7,7 @@ const day = 24 * hour
 const date = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' })
 const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
 
-// Days last 23 to 25 hours, so search for the first instant of this one.
+// Local midnights can be 23 or 25 hours apart.
 function midnight(at: number) {
   const today = date.format(at)
   let left = at - 26 * hour
@@ -37,7 +37,6 @@ function timeTicks(start: number, windowMs: number, showSeconds: boolean) {
 
   return times.map((at, index) => {
     const label = labels[index]
-    // In autumn the same wall time can occur twice.
     const repeated = labels.indexOf(label) !== labels.lastIndexOf(label)
     const detail = repeated ? zone.format(at).split(' ')[1] : ''
 
@@ -67,7 +66,6 @@ export function timeline(range: RangeKey, end: number) {
     : timeTicks(start, windowMs, showSeconds)
   const twoRows = ticks.some(({ detail }) => detail)
 
-  // Percent from the left edge.
   const position = (at: number) => Math.max(0, Math.min(100, (100 * (at - start)) / windowMs))
 
   return { start, end, slotMs, ticks, boundaries, position, showSeconds, multiDay, twoRows }

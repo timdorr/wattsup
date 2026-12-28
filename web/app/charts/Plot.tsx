@@ -29,10 +29,8 @@ interface FrameProps extends ChartProps {
 function Frame(props: FrameProps) {
   const { points, axis, outages, stale, lines, low, high } = props
 
-  // Percent from the top edge.
   const y = useCallback((value: number) => (100 * (high - value)) / (high - low), [low, high])
 
-  // Avoid hiding one endpoint behind the other when the lines converge.
   const [a, b] = lines.map((key) => y(points.at(-1)?.[key] ?? NaN))
   const overlap = Math.abs(a - b) < 10
 

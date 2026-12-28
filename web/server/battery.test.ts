@@ -44,9 +44,9 @@ function forecast(
 }
 
 test.each([
-  [6000, 9000, -2800, 'unknown'], // Most of the surplus was exported.
-  [4000, 6100, 300, 'solar'], // Small import and load skew.
-  [15000, 16750, 750, 'mixed'], // A large load cannot hide grid assistance.
+  [6000, 9000, -2800, 'unknown'],
+  [4000, 6100, 300, 'solar'],
+  [15000, 16750, 750, 'mixed'],
   [6000, 3000, 5500, 'ac'],
 ])('accounts for load %s W, solar %s W and grid %s W', (home, solar, grid, mode) => {
   expect(batteryMode({ battery: -2500, home, solar, grid })).toBe(mode)

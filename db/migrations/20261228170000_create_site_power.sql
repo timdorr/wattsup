@@ -1,5 +1,6 @@
 -- migrate:up
--- Registers 169 and 178 count in tens of watts.
+-- Average per inverter so faster polling doesn't inflate its share of site power.
+-- Grid (169) and load (178) use 10 W per count.
 CREATE MATERIALIZED VIEW inverter_power
 WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
 SELECT
@@ -26,20 +27,22 @@ SELECT
   sum(home) AS home,
   sum(battery) AS battery,
   sum(grid) AS grid,
+  -- All four inverters report the same battery bank.
   max(soc) AS soc,
   bool_or(grid_on) AS grid_on
 FROM inverter_power
 GROUP BY 1
--- The sum is null for an inverter that missed a register.
+-- A missing register makes the expression NULL, so COUNT skips that inverter.
 HAVING count(solar + home + battery + grid + soc) = 4
 WITH NO DATA;
 
--- After a long outage the collector can deliver rows almost three days late.
+-- The refresh window covers late readings from the collector's queue.
+-- For older history, backfill inverter_power before site_power.
 SELECT add_continuous_aggregate_policy(name,
   start_offset => INTERVAL '3 days',
   end_offset => INTERVAL '1 minute',
   schedule_interval => INTERVAL '1 minute',
-  buckets_per_batch => 17280)
+  buckets_per_batch => 17280) -- One day of five-second buckets.
 FROM unnest(ARRAY['inverter_power', 'site_power']::regclass[]) AS name;
 
 SELECT add_retention_policy(name, drop_after => INTERVAL '32 days')

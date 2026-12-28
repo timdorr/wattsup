@@ -52,18 +52,17 @@ function direction(watts: number) {
   return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)
 }
 
-// The house uses each source first, so only a surplus can explain charging.
 export function batteryMode({ battery, solar, home, grid }: Power): Mode {
   if (direction(battery) === 0) return 'idle'
   if (battery > 0) return 'discharge'
 
+  // In Load First mode, the house gets priority over battery charging.
   const charging = -battery
   const exported = Math.max(0, -grid)
   const solarSurplus = Math.max(0, solar - home - exported)
   const gridSurplus = Math.max(0, grid - Math.max(0, home - solar))
 
-  // Allow 5% of load for meters read at different times and 10% of charge for
-  // losses. One source must still explain at least 80% of the charge.
+  // Allow for meter skew (5% of load) and conversion losses (10% of charging power).
   const allowance = home * 0.05 + charging * 0.1
   const tolerance = Math.min(charging * 0.2, Math.max(deadbandW, allowance))
   const required = charging - tolerance
@@ -74,9 +73,9 @@ export function batteryMode({ battery, solar, home, grid }: Power): Mode {
   return both && solarSurplus + gridSurplus >= required ? 'mixed' : 'unknown'
 }
 
-// Walks back from the newest frame to average the power since the mode last changed.
 function session(frames: Frame[], mode: Mode, from: number, windowMs: number) {
   const end = frames[frames.length - 1].at
+  // The default one-hour chart gives recent power a five-minute half-life.
   const decay = Math.LN2 / (windowMs / 12)
   const sign = mode === 'idle' ? 0 : mode === 'discharge' ? 1 : -1
 
@@ -110,7 +109,7 @@ function session(frames: Frame[], mode: Mode, from: number, windowMs: number) {
     }
 
     if (measured === mode) {
-      // Pauses and reversals count only between two matching frames.
+      // Include a pause or reversal only if the same mode resumes.
       for (const index of [...pending, i]) include(index)
       pending = []
       last = at
@@ -121,7 +120,7 @@ function session(frames: Frame[], mode: Mode, from: number, windowMs: number) {
 
     if (direction(battery) === sign) continue
     if (direction(battery) !== 0) {
-      // Once the newest steady run outlasts the cycle before it, use that run alone.
+      // Discard earlier cycles once the current run outlasts a full cycle.
       steady ??= { ...total }
       const cycle = total.coveredMs - steady.coveredMs
       if (cycle > 0 && steady.coveredMs >= minimumSessionMs && steady.coveredMs > cycle) {
@@ -134,7 +133,7 @@ function session(frames: Frame[], mode: Mode, from: number, windowMs: number) {
 
   const { coveredMs, energy, averageW } = total
 
-  // Short spikes can outweigh the frames that agree on a direction.
+  // A spike can reverse net energy even when most readings agree.
   const established =
     coveredMs >= minimumSessionMs &&
     matching >= (2 * recent) / 3 &&
@@ -218,7 +217,7 @@ export function predictBattery(frames: Frame[], conditions: Conditions): Predict
 
   if (!overnight || (mode === 'idle' && socChange > 1)) return estimate
 
-  // Until the sun is down, solar can still replace some of the grid charge.
+  // Further solar production could cover the projected shortfall.
   const target = solar <= deadbandW ? overnight.targetSoc : undefined
   return project(estimate, reading, overnight.startsAt, target)
 }

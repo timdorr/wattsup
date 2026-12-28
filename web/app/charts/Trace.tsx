@@ -32,7 +32,6 @@ function spikes({ channel, points, axis, y }: Props) {
   return path
 }
 
-// Without the memo every pointer move would build these paths again.
 export const Trace = memo(function Trace(props: Props) {
   const { channel, points, axis, y, showTip } = props
   const id = useId()
@@ -47,6 +46,7 @@ export const Trace = memo(function Trace(props: Props) {
   const curve = line(across, up).curve(curveMonotoneX)
   const fill = area(across, battery ? y(0) : 100, up).curve(curveMonotoneX)
 
+  // A non-scaling round cap keeps the endpoint circular as the chart stretches.
   const last = rows.at(-1)
   const tip = last && `M${across(last)} ${up(last)}h0`
 
@@ -109,7 +109,6 @@ export const Trace = memo(function Trace(props: Props) {
         strokeLinecap="round"
       />
 
-      {/* Round caps on a zero-length stroke stay circular when the plot stretches. */}
       {showTip && (
         <g strokeLinecap="round">
           <path

@@ -28,15 +28,14 @@ export function parseRange(input: unknown): RangeKey {
   return rangeKeys.find((key) => key === input) ?? defaultRange
 }
 
-// Longer charts would let old charge cycles dominate today's estimate.
 export function predictionRange(range: RangeKey): RangeKey {
   return ranges[range].windowMs <= ranges['6h'].windowMs ? range : '6h'
 }
 
-// The part of the chart that arrives every second.
+// Overlap the one-minute chart refresh so a delayed poll doesn't leave a gap.
 export const tailMs = 2 * minute
 
-// A point is stamped with the end of its last frame, so slots exclude their start.
+// A frame ending on a slot boundary belongs to the preceding slot.
 export function slotOf(at: number, slotMs: number) {
   return Math.ceil(at / slotMs)
 }

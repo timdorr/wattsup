@@ -22,7 +22,6 @@ function tooltipPosition(plot: DOMRect, x: number, tip: DOMRect, touch: boolean)
   const above = plot.top - tip.height - gap
   const below = plot.bottom + gap
 
-  // A finger covers the plot, so prefer the space above or below it.
   let left = x - tip.width / 2
   let top = (plot.top + plot.bottom - tip.height) / 2
 

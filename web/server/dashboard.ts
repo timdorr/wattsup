@@ -22,7 +22,6 @@ export interface Chart {
   today: db.TodaySlot[]
 }
 
-// MAP_CENTER is "latitude,longitude,zoom".
 const [lat = '', lon = '', zoom = ''] = process.env.MAP_CENTER?.split(',') ?? []
 
 export const weatherUrl = `https://embed.windy.com/embed.html?${new URLSearchParams({
@@ -38,13 +37,12 @@ export const weatherUrl = `https://embed.windy.com/embed.html?${new URLSearchPar
   lon,
 })}`
 
-// Postgres enforces its own timeout, except when it stops answering at all.
+// A stalled connection can keep the client from receiving a Postgres timeout.
 async function silence(): Promise<never> {
   await setTimeout(8000, undefined, { ref: false })
   throw new Error('Postgres is not answering')
 }
 
-// Everyone watching shares the same query.
 function cached<Key, Value>(ttl: number, load: (key: Key) => Promise<Value>) {
   const entries = new Map<Key, { value: Promise<Value>; expires: number }>()
 
@@ -52,6 +50,7 @@ function cached<Key, Value>(ttl: number, load: (key: Key) => Promise<Value>) {
     const known = entries.get(key)
     if (known && Date.now() < known.expires) return known.value
 
+    // Share the pending query and start the TTL when it succeeds.
     const entry = { value: Promise.race([load(key), silence()]), expires: Infinity }
     entries.set(key, entry)
     entry.value.then(
@@ -89,7 +88,7 @@ function totals(slots: db.TodaySlot[]) {
   return energy
 }
 
-// Until a new slot has a complete frame, the newest readings stand in for it.
+// Use live readings only until the slot has its first five-second average.
 function tip(points: db.Point[], slotMs: number, newest: db.Latest, now: number) {
   const { solar, home, battery, grid, soc } = newest
   if (!solar || !home || !battery || !grid || !soc) return []
