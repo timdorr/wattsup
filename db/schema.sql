@@ -1,3 +1,8 @@
+\restrict fDZxz1fF19MiA5mcN3iplsqKCuupz4RxpQjqRPrJdoadFBatFMEzPJs4mDT6DgW
+
+-- Dumped from database version 17.12
+-- Dumped by pg_dump version 17.12
+
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
@@ -41,10 +46,10 @@ CREATE TABLE public.metrics (
 
 
 --
--- Name: _direct_view_10; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+-- Name: _direct_view_2; Type: VIEW; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE VIEW _timescaledb_internal._direct_view_10 AS
+CREATE VIEW _timescaledb_internal._direct_view_2 AS
  SELECT register_address,
     public.time_bucket('01:00:00'::interval, "time") AS bucket,
     avg(value) AS value
@@ -53,10 +58,90 @@ CREATE VIEW _timescaledb_internal._direct_view_10 AS
 
 
 --
--- Name: _materialized_hypertable_10; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+-- Name: _direct_view_3; Type: VIEW; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE TABLE _timescaledb_internal._materialized_hypertable_10 (
+CREATE VIEW _timescaledb_internal._direct_view_3 AS
+ SELECT public.time_bucket('00:00:05'::interval, "time") AS bucket,
+    device_id,
+    (((avg(value) FILTER (WHERE (register_address = 186)) + avg(value) FILTER (WHERE (register_address = 187))) + avg(value) FILTER (WHERE (register_address = 188))))::double precision AS solar,
+    (((10)::numeric * avg(value) FILTER (WHERE (register_address = 178))))::double precision AS home,
+    (avg(value) FILTER (WHERE (register_address = 190)))::double precision AS battery,
+    (((10)::numeric * avg(value) FILTER (WHERE (register_address = 169))))::double precision AS grid,
+    max(value) FILTER (WHERE (register_address = 184)) AS soc,
+    bool_or((value <> 0)) FILTER (WHERE (register_address = 169)) AS grid_on
+   FROM public.metrics
+  WHERE (register_address = ANY (ARRAY[169, 178, 184, 186, 187, 188, 190]))
+  GROUP BY (public.time_bucket('00:00:05'::interval, "time")), device_id;
+
+
+--
+-- Name: _materialized_hypertable_3; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._materialized_hypertable_3 (
+    bucket timestamp with time zone NOT NULL,
+    device_id integer,
+    solar double precision,
+    home double precision,
+    battery double precision,
+    grid double precision,
+    soc integer,
+    grid_on boolean
+);
+
+
+--
+-- Name: inverter_power; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.inverter_power AS
+ SELECT _materialized_hypertable_3.bucket,
+    _materialized_hypertable_3.device_id,
+    _materialized_hypertable_3.solar,
+    _materialized_hypertable_3.home,
+    _materialized_hypertable_3.battery,
+    _materialized_hypertable_3.grid,
+    _materialized_hypertable_3.soc,
+    _materialized_hypertable_3.grid_on
+   FROM _timescaledb_internal._materialized_hypertable_3
+  WHERE (_materialized_hypertable_3.bucket < COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(3)), '-infinity'::timestamp with time zone))
+UNION ALL
+ SELECT public.time_bucket('00:00:05'::interval, metrics."time") AS bucket,
+    metrics.device_id,
+    (((avg(metrics.value) FILTER (WHERE (metrics.register_address = 186)) + avg(metrics.value) FILTER (WHERE (metrics.register_address = 187))) + avg(metrics.value) FILTER (WHERE (metrics.register_address = 188))))::double precision AS solar,
+    (((10)::numeric * avg(metrics.value) FILTER (WHERE (metrics.register_address = 178))))::double precision AS home,
+    (avg(metrics.value) FILTER (WHERE (metrics.register_address = 190)))::double precision AS battery,
+    (((10)::numeric * avg(metrics.value) FILTER (WHERE (metrics.register_address = 169))))::double precision AS grid,
+    max(metrics.value) FILTER (WHERE (metrics.register_address = 184)) AS soc,
+    bool_or((metrics.value <> 0)) FILTER (WHERE (metrics.register_address = 169)) AS grid_on
+   FROM public.metrics
+  WHERE ((metrics.register_address = ANY (ARRAY[169, 178, 184, 186, 187, 188, 190])) AND (metrics."time" >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(3)), '-infinity'::timestamp with time zone)))
+  GROUP BY (public.time_bucket('00:00:05'::interval, metrics."time")), metrics.device_id;
+
+
+--
+-- Name: _direct_view_4; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._direct_view_4 AS
+ SELECT public.time_bucket('00:00:05'::interval, bucket) AS bucket,
+    sum(solar) AS solar,
+    sum(home) AS home,
+    sum(battery) AS battery,
+    sum(grid) AS grid,
+    max(soc) AS soc,
+    bool_or(grid_on) AS grid_on
+   FROM public.inverter_power
+  GROUP BY (public.time_bucket('00:00:05'::interval, bucket))
+ HAVING (count(((((solar + home) + battery) + grid) + (soc)::double precision)) = 4);
+
+
+--
+-- Name: _materialized_hypertable_2; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._materialized_hypertable_2 (
     register_address integer,
     bucket timestamp with time zone NOT NULL,
     value numeric
@@ -64,55 +149,65 @@ CREATE TABLE _timescaledb_internal._materialized_hypertable_10 (
 
 
 --
--- Name: _hyper_10_7_chunk; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_4; Type: TABLE; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE TABLE _timescaledb_internal._hyper_10_7_chunk (
-    CONSTRAINT constraint_7 CHECK (((bucket >= '2025-06-20 20:00:00-04'::timestamp with time zone) AND (bucket < '2025-06-30 20:00:00-04'::timestamp with time zone)))
-)
-INHERITS (_timescaledb_internal._materialized_hypertable_10);
-
-
---
--- Name: _hyper_10_8_chunk; Type: TABLE; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE TABLE _timescaledb_internal._hyper_10_8_chunk (
-    CONSTRAINT constraint_8 CHECK (((bucket >= '2025-06-10 20:00:00-04'::timestamp with time zone) AND (bucket < '2025-06-20 20:00:00-04'::timestamp with time zone)))
-)
-INHERITS (_timescaledb_internal._materialized_hypertable_10);
+CREATE TABLE _timescaledb_internal._materialized_hypertable_4 (
+    bucket timestamp with time zone NOT NULL,
+    solar double precision,
+    home double precision,
+    battery double precision,
+    grid double precision,
+    soc integer,
+    grid_on boolean
+);
 
 
 --
--- Name: _hyper_5_2_chunk; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+-- Name: _partial_view_2; Type: VIEW; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE TABLE _timescaledb_internal._hyper_5_2_chunk (
-    CONSTRAINT constraint_2 CHECK ((("time" >= '2025-06-11 20:00:00-04'::timestamp with time zone) AND ("time" < '2025-06-18 20:00:00-04'::timestamp with time zone)))
-)
-INHERITS (public.metrics);
-
-
---
--- Name: _hyper_5_3_chunk; Type: TABLE; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE TABLE _timescaledb_internal._hyper_5_3_chunk (
-    CONSTRAINT constraint_3 CHECK ((("time" >= '2025-06-18 20:00:00-04'::timestamp with time zone) AND ("time" < '2025-06-25 20:00:00-04'::timestamp with time zone)))
-)
-INHERITS (public.metrics);
-
-
---
--- Name: _partial_view_10; Type: VIEW; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE VIEW _timescaledb_internal._partial_view_10 AS
+CREATE VIEW _timescaledb_internal._partial_view_2 AS
  SELECT register_address,
     public.time_bucket('01:00:00'::interval, "time") AS bucket,
     avg(value) AS value
    FROM public.metrics
   GROUP BY register_address, (public.time_bucket('01:00:00'::interval, "time"));
+
+
+--
+-- Name: _partial_view_3; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._partial_view_3 AS
+ SELECT public.time_bucket('00:00:05'::interval, "time") AS bucket,
+    device_id,
+    (((avg(value) FILTER (WHERE (register_address = 186)) + avg(value) FILTER (WHERE (register_address = 187))) + avg(value) FILTER (WHERE (register_address = 188))))::double precision AS solar,
+    (((10)::numeric * avg(value) FILTER (WHERE (register_address = 178))))::double precision AS home,
+    (avg(value) FILTER (WHERE (register_address = 190)))::double precision AS battery,
+    (((10)::numeric * avg(value) FILTER (WHERE (register_address = 169))))::double precision AS grid,
+    max(value) FILTER (WHERE (register_address = 184)) AS soc,
+    bool_or((value <> 0)) FILTER (WHERE (register_address = 169)) AS grid_on
+   FROM public.metrics
+  WHERE (register_address = ANY (ARRAY[169, 178, 184, 186, 187, 188, 190]))
+  GROUP BY (public.time_bucket('00:00:05'::interval, "time")), device_id;
+
+
+--
+-- Name: _partial_view_4; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._partial_view_4 AS
+ SELECT public.time_bucket('00:00:05'::interval, bucket) AS bucket,
+    sum(solar) AS solar,
+    sum(home) AS home,
+    sum(battery) AS battery,
+    sum(grid) AS grid,
+    max(soc) AS soc,
+    bool_or(grid_on) AS grid_on
+   FROM public.inverter_power
+  GROUP BY (public.time_bucket('00:00:05'::interval, bucket))
+ HAVING (count(((((solar + home) + battery) + grid) + (soc)::double precision)) = 4);
 
 
 --
@@ -123,7 +218,7 @@ CREATE VIEW public.metrics_hourly AS
  SELECT register_address,
     bucket,
     value
-   FROM _timescaledb_internal._materialized_hypertable_10;
+   FROM _timescaledb_internal._materialized_hypertable_2;
 
 
 --
@@ -136,6 +231,34 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: site_power; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.site_power AS
+ SELECT _materialized_hypertable_4.bucket,
+    _materialized_hypertable_4.solar,
+    _materialized_hypertable_4.home,
+    _materialized_hypertable_4.battery,
+    _materialized_hypertable_4.grid,
+    _materialized_hypertable_4.soc,
+    _materialized_hypertable_4.grid_on
+   FROM _timescaledb_internal._materialized_hypertable_4
+  WHERE (_materialized_hypertable_4.bucket < COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(4)), '-infinity'::timestamp with time zone))
+UNION ALL
+ SELECT public.time_bucket('00:00:05'::interval, inverter_power.bucket) AS bucket,
+    sum(inverter_power.solar) AS solar,
+    sum(inverter_power.home) AS home,
+    sum(inverter_power.battery) AS battery,
+    sum(inverter_power.grid) AS grid,
+    max(inverter_power.soc) AS soc,
+    bool_or(inverter_power.grid_on) AS grid_on
+   FROM public.inverter_power
+  WHERE (inverter_power.bucket >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(4)), '-infinity'::timestamp with time zone))
+  GROUP BY (public.time_bucket('00:00:05'::interval, inverter_power.bucket))
+ HAVING (count(((((inverter_power.solar + inverter_power.home) + inverter_power.battery) + inverter_power.grid) + (inverter_power.soc)::double precision)) = 4);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -144,73 +267,38 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
--- Name: _hyper_10_7_chunk__materialized_hypertable_10_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_2_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE INDEX _hyper_10_7_chunk__materialized_hypertable_10_bucket_idx ON _timescaledb_internal._hyper_10_7_chunk USING btree (bucket DESC);
-
-
---
--- Name: _hyper_10_7_chunk__materialized_hypertable_10_register_address_; Type: INDEX; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE INDEX _hyper_10_7_chunk__materialized_hypertable_10_register_address_ ON _timescaledb_internal._hyper_10_7_chunk USING btree (register_address, bucket DESC);
+CREATE INDEX _materialized_hypertable_2_bucket_idx ON _timescaledb_internal._materialized_hypertable_2 USING btree (bucket DESC);
 
 
 --
--- Name: _hyper_10_8_chunk__materialized_hypertable_10_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_2_register_address_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE INDEX _hyper_10_8_chunk__materialized_hypertable_10_bucket_idx ON _timescaledb_internal._hyper_10_8_chunk USING btree (bucket DESC);
-
-
---
--- Name: _hyper_10_8_chunk__materialized_hypertable_10_register_address_; Type: INDEX; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE INDEX _hyper_10_8_chunk__materialized_hypertable_10_register_address_ ON _timescaledb_internal._hyper_10_8_chunk USING btree (register_address, bucket DESC);
+CREATE INDEX _materialized_hypertable_2_register_address_bucket_idx ON _timescaledb_internal._materialized_hypertable_2 USING btree (register_address, bucket DESC);
 
 
 --
--- Name: _hyper_5_2_chunk_metrics_register_address_time_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_3_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE INDEX _hyper_5_2_chunk_metrics_register_address_time_idx ON _timescaledb_internal._hyper_5_2_chunk USING btree (register_address, "time" DESC);
-
-
---
--- Name: _hyper_5_2_chunk_metrics_time_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE INDEX _hyper_5_2_chunk_metrics_time_idx ON _timescaledb_internal._hyper_5_2_chunk USING btree ("time" DESC);
+CREATE INDEX _materialized_hypertable_3_bucket_idx ON _timescaledb_internal._materialized_hypertable_3 USING btree (bucket DESC);
 
 
 --
--- Name: _hyper_5_3_chunk_metrics_register_address_time_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_3_device_id_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE INDEX _hyper_5_3_chunk_metrics_register_address_time_idx ON _timescaledb_internal._hyper_5_3_chunk USING btree (register_address, "time" DESC);
-
-
---
--- Name: _hyper_5_3_chunk_metrics_time_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE INDEX _hyper_5_3_chunk_metrics_time_idx ON _timescaledb_internal._hyper_5_3_chunk USING btree ("time" DESC);
+CREATE INDEX _materialized_hypertable_3_device_id_bucket_idx ON _timescaledb_internal._materialized_hypertable_3 USING btree (device_id, bucket DESC);
 
 
 --
--- Name: _materialized_hypertable_10_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+-- Name: _materialized_hypertable_4_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE INDEX _materialized_hypertable_10_bucket_idx ON _timescaledb_internal._materialized_hypertable_10 USING btree (bucket DESC);
-
-
---
--- Name: _materialized_hypertable_10_register_address_bucket_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE INDEX _materialized_hypertable_10_register_address_bucket_idx ON _timescaledb_internal._materialized_hypertable_10 USING btree (register_address, bucket DESC);
+CREATE INDEX _materialized_hypertable_4_bucket_idx ON _timescaledb_internal._materialized_hypertable_4 USING btree (bucket DESC);
 
 
 --
@@ -228,43 +316,10 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 
 
 --
--- Name: _hyper_5_2_chunk ts_cagg_invalidation_trigger; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE TRIGGER ts_cagg_invalidation_trigger AFTER INSERT OR DELETE OR UPDATE ON _timescaledb_internal._hyper_5_2_chunk FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.continuous_agg_invalidation_trigger('5');
-
-
---
--- Name: _hyper_5_3_chunk ts_cagg_invalidation_trigger; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE TRIGGER ts_cagg_invalidation_trigger AFTER INSERT OR DELETE OR UPDATE ON _timescaledb_internal._hyper_5_3_chunk FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.continuous_agg_invalidation_trigger('5');
-
-
---
--- Name: _materialized_hypertable_10 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
---
-
-CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._materialized_hypertable_10 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
-
-
---
--- Name: metrics ts_cagg_invalidation_trigger; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER ts_cagg_invalidation_trigger AFTER INSERT OR DELETE OR UPDATE ON public.metrics FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.continuous_agg_invalidation_trigger('5');
-
-
---
--- Name: metrics ts_insert_blocker; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.metrics FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
-
-
---
 -- PostgreSQL database dump complete
 --
+
+\unrestrict fDZxz1fF19MiA5mcN3iplsqKCuupz4RxpQjqRPrJdoadFBatFMEzPJs4mDT6DgW
 
 
 --
@@ -276,4 +331,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20250618141940'),
     ('20250622203229'),
     ('20250622205135'),
-    ('20250622210447');
+    ('20250622210447'),
+    ('20250826214729'),
+    ('20261206164500'),
+    ('20261228170000');
