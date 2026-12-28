@@ -91,7 +91,7 @@ export async function latest(): Promise<Latest> {
     CROSS JOIN LATERAL (
       SELECT time, value
       FROM metrics
-      WHERE device_id = inverter AND register_address = register
+      WHERE device_id = inverter AND register_address = register AND time <= now()
       ORDER BY time DESC
       LIMIT 1
     ) AS newest
@@ -122,7 +122,7 @@ export async function points(slotMs: number, since: number): Promise<Point[]> {
       last(soc, bucket) AS soc
       ${extremes}
     FROM site_power
-    WHERE bucket >= ${since}
+    WHERE bucket BETWEEN ${since} AND now()
     GROUP BY time_bucket(${slotMs} * INTERVAL '1 millisecond', bucket)
     ORDER BY 1
   `
@@ -134,7 +134,7 @@ export async function today(): Promise<TodaySlot[]> {
     WITH frame AS (
       SELECT *, lead(bucket) OVER (ORDER BY bucket) - bucket AS step
       FROM site_power
-      WHERE bucket >= date_trunc('day', now(), ${timeZone})
+      WHERE bucket BETWEEN date_trunc('day', now(), ${timeZone}) AND now()
     )
     SELECT
       time_bucket('5 minutes', bucket) AS at,
@@ -209,7 +209,7 @@ export async function schedule(): Promise<Schedule> {
       CROSS JOIN LATERAL (
         SELECT time, value
         FROM metrics
-        WHERE device_id = 1 AND register_address = register
+        WHERE device_id = 1 AND register_address = register AND time <= now()
         ORDER BY time DESC
         LIMIT 1
       ) AS newest

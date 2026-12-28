@@ -105,3 +105,27 @@ test('an outage stays open while there are no readings', async () => {
 
   expect(await db.outages()).toEqual([{ start: at(2), lastDown: at(4), end: null }])
 })
+
+test('readings dated in the future are ignored', async () => {
+  const settings = { 250: 700, 255: 2300, 273: 85, 279: 1 }
+  await record('11')
+  await insert(Date.now() - 1000, 1, settings)
+
+  const tomorrow = Date.now() + 24 * 3_600_000
+  for (const time of [tomorrow, tomorrow + frameMs]) {
+    for (const device of inverters) await insert(time, device, { ...steady, 169: 0, 184: 20 })
+  }
+  await insert(tomorrow, 1, { ...settings, 273: 50 })
+
+  const now = Date.now()
+  const latest = await db.latest()
+  for (const { at } of Object.values(latest)) expect(at).toBeLessThanOrEqual(now)
+  expect(latest.soc?.value).toBe(80)
+
+  expect(await db.points(frameMs, now - 60_000)).toHaveLength(2)
+  expect(await db.outages()).toEqual([])
+  expect(await db.schedule()).toMatchObject({ state: 'ready', targetSoc: 85 })
+
+  const hours = (await db.today()).reduce((sum, slot) => sum + slot.hours, 0)
+  expect(hours).toBeCloseTo(10 / 3600, 6)
+})
