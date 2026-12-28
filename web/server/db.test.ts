@@ -22,6 +22,8 @@ beforeAll(async () => {
   container = docker(
     ...['run', '--rm', '--detach', '--publish', '127.0.0.1::5432'],
     ...['--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'timescale/timescaledb:2.32.2-pg17'],
+    // The time limit removes the container even if the run is interrupted.
+    ...['timeout', '300', 'docker-entrypoint.sh', 'postgres'],
     // Refreshes would keep rows that a later test deletes.
     ...['-c', 'timescaledb.max_background_workers=0'],
   )
@@ -47,7 +49,7 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  await sql?.end()
+  await sql?.end({ timeout: 1 })
   if (container) docker('rm', '--force', container)
 })
 
@@ -64,16 +66,16 @@ async function insert(time: number, device: number, values: Record<number, numbe
 }
 
 // Each character is one five-second frame, ending with the last full one:
-// 1 for normal readings, 0 for no grid power and a dot for no readings.
-async function record(pattern: string, values = {}) {
+// 1 for normal readings, 0 for no grid power, - for exporting and a dot for no readings.
+async function record(pattern: string) {
   const end = Math.floor(Date.now() / frameMs) * frameMs
   const at = (index: number) => end - (pattern.length - index) * frameMs
 
   for (const [index, frame] of [...pattern].entries()) {
     if (frame === '.') continue
-    const grid = frame === '0' ? { 169: 0 } : {}
+    const grid = { '1': 50, '0': 0, '-': -50 }[frame]!
     for (const device of inverters) {
-      await insert(at(index) + 1000, device, { ...steady, ...grid, ...values })
+      await insert(at(index) + 1000, device, { ...steady, 169: grid })
     }
   }
 
@@ -86,6 +88,18 @@ test('energy covers measured time and short gaps only', async () => {
   const { today } = await dashboard.live('5m')
   expect(today.solar).toBeCloseTo((12 * (5 + 15 + 5)) / 3600, 6)
   expect(today.imported).toBeCloseTo((2 * (5 + 15 + 5)) / 3600, 6)
+})
+
+test('imports and exports are counted separately, for as long as each was measured', async () => {
+  await record('1..-')
+
+  const energy = { imported: 0, exported: 0 }
+  for (const { hours, imported, exported } of await db.today()) {
+    energy.imported += imported * hours
+    energy.exported += exported * hours
+  }
+  expect(energy.imported).toBeCloseTo((2000 * 15) / 3600, 6)
+  expect(energy.exported).toBeCloseTo((2000 * 5) / 3600, 6)
 })
 
 test('isolated readings of zero grid power are not an outage', async () => {

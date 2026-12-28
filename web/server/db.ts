@@ -135,17 +135,23 @@ export async function today(): Promise<TodaySlot[]> {
       SELECT *, lead(bucket) OVER (ORDER BY bucket) - bucket AS step
       FROM site_power
       WHERE bucket BETWEEN date_trunc('day', now(), ${timeZone}) AND now()
+    ), held AS (
+      SELECT
+        *,
+        extract(epoch FROM CASE
+          WHEN step <= ${maxGapMs} * INTERVAL '1 millisecond' THEN step
+          ELSE INTERVAL '5 seconds'
+        END)::float8 / 3600 AS hours
+      FROM frame
     )
     SELECT
       time_bucket('5 minutes', bucket) AS at,
-      extract(epoch FROM sum(
-        CASE WHEN step <= ${maxGapMs} * INTERVAL '1 millisecond' THEN step ELSE INTERVAL '5 seconds' END
-      ))::float8 / 3600 AS hours,
-      avg(solar) AS solar,
-      avg(home) AS home,
-      avg(greatest(grid, 0)) AS imported,
-      avg(greatest(-grid, 0)) AS exported
-    FROM frame
+      sum(hours) AS hours,
+      sum(solar * hours) / sum(hours) AS solar,
+      sum(home * hours) / sum(hours) AS home,
+      sum(greatest(grid, 0) * hours) / sum(hours) AS imported,
+      sum(greatest(-grid, 0) * hours) / sum(hours) AS exported
+    FROM held
     GROUP BY 1
     ORDER BY 1
   `
