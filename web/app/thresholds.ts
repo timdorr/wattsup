@@ -1,67 +1,68 @@
-// Display preferences only. The sampler and incident evaluator use the measured values.
-export interface Thresholds {
-  solarW: [number, number, number, number]
-  homeW: [number, number, number]
-  chargingW: [number, number]
-  dischargingW: [number, number]
-  importingW: [number, number, number]
-  exportingW: [number, number]
-  socPct: [number, number]
-}
-
-export const defaultThresholds: Thresholds = {
-  solarW: [5_000, 10_000, 20_000, 30_000],
-  homeW: [10_000, 17_500, 25_000],
-  chargingW: [5_000, 15_000],
-  dischargingW: [5_000, 15_000],
-  importingW: [7_500, 15_000, 25_000],
-  exportingW: [7_500, 15_000],
-  socPct: [20, 50],
-}
+type Band = [below: number, color: string]
 
 const neutral = 'text-reading-neutral'
-const orange = 'text-reading-orange'
-const yellow = 'text-reading-yellow'
-const lime = 'text-reading-lime'
-const green = 'text-reading-green'
-const cyan = 'text-reading-cyan'
-const red = 'text-reading-red'
-const mint = 'text-reading-mint'
-const lemon = 'text-reading-lemon'
 
-function color(value: number, limits: number[], bands: string[]) {
-  // Each threshold is the first value in the next band.
-  for (const [index, limit] of limits.entries()) {
-    if (value < limit) return bands[index]
-  }
+const solar: Band[] = [
+  [5_000, 'text-reading-orange'],
+  [10_000, 'text-reading-yellow'],
+  [20_000, 'text-reading-lime'],
+  [30_000, 'text-reading-green'],
+  [Infinity, 'text-reading-cyan'],
+]
 
-  return bands[limits.length]
+const home: Band[] = [
+  [10_000, 'text-reading-green'],
+  [17_500, 'text-reading-yellow'],
+  [25_000, 'text-reading-orange'],
+  [Infinity, 'text-reading-red'],
+]
+
+const discharging: Band[] = [
+  [5_000, 'text-reading-yellow'],
+  [15_000, 'text-reading-orange'],
+  [Infinity, 'text-reading-red'],
+]
+
+const charging: Band[] = [
+  [5_000, 'text-reading-mint'],
+  [15_000, 'text-reading-green'],
+  [Infinity, 'text-reading-cyan'],
+]
+
+const importing: Band[] = [
+  [7_500, 'text-reading-lemon'],
+  [15_000, 'text-reading-yellow'],
+  [25_000, 'text-reading-orange'],
+  [Infinity, 'text-reading-red'],
+]
+
+const exporting: Band[] = [
+  [7_500, 'text-reading-mint'],
+  [15_000, 'text-reading-green'],
+  [Infinity, 'text-reading-cyan'],
+]
+
+const level: Band[] = [
+  [20, 'text-reading-red'],
+  [50, 'text-reading-yellow'],
+  [Infinity, 'text-reading-green'],
+]
+
+function color(value: number, bands: Band[]) {
+  return bands.find(([below]) => value < below)?.[1] ?? neutral
 }
 
-export function powerColor(
-  channel: 'Solar' | 'Home' | 'Battery' | 'Grid',
-  watts: number | null,
-  thresholds = defaultThresholds,
-) {
-  if (watts === null || !Number.isFinite(watts)) return neutral
-  if (watts === 0 && channel !== 'Home') return neutral
-
-  switch (channel) {
-    case 'Solar':
-      return color(watts, thresholds.solarW, [orange, yellow, lime, green, cyan])
-    case 'Home':
-      return color(watts, thresholds.homeW, [green, yellow, orange, red])
-    case 'Battery':
-      if (watts < 0) return color(-watts, thresholds.chargingW, [mint, green, cyan])
-      return color(watts, thresholds.dischargingW, [yellow, orange, red])
-    case 'Grid':
-      if (watts < 0) return color(-watts, thresholds.exportingW, [mint, green, cyan])
-      return color(watts, thresholds.importingW, [lemon, yellow, orange, red])
-  }
+export function powerColor(channel: 'solar' | 'home' | 'battery' | 'grid', watts: number) {
+  if (channel === 'home') return color(watts, home)
+  if (watts === 0) return neutral
+  if (channel === 'solar') return color(watts, solar)
+  if (channel === 'battery') return color(Math.abs(watts), watts > 0 ? discharging : charging)
+  return color(Math.abs(watts), watts > 0 ? importing : exporting)
 }
 
-export function chargeColor(soc: number | null, thresholds = defaultThresholds) {
-  if (soc === null || !Number.isFinite(soc)) return neutral
-
-  return color(soc, thresholds.socPct, [red, yellow, green])
+export function chargeColor(soc: number) {
+  return color(soc, level)
 }
+
+// Watts at which the battery line changes color, from heavy discharge to heavy charge.
+export const batteryStops = [15_000, 5_000, 1_250, 0, -1_250, -5_000, -15_000]

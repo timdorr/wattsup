@@ -1,47 +1,49 @@
-import type { Snapshot } from '../app/model'
-import type { RangeKey } from '../app/ranges'
-import { createHistory } from '../server/history'
-import { recentPower } from '../server/measurements'
-import { defaultThresholds } from '../app/thresholds'
+import type { Latest, Outage, Point, Schedule, TodaySlot } from '../server/db'
 
-const now = Date.parse('2026-01-15T12:30:00Z')
-const reading = { at: now, solar: 18400, home: 6200, battery: -10000, grid: -2200, soc: 78 }
-const history = createHistory('UTC')
-history.record([reading])
+const values = { solar: 18_400, home: 6200, battery: -10_000, grid: -2200, soc: 78 }
 
-export const observation = history.observation
-export const weatherUrl = undefined
+export const house = { ...values, offline: false }
 
-export function current() {
+function recent(count: number): Point[] {
+  const end = Math.floor(Date.now() / 5000) * 5000
+  return Array.from({ length: count }, (_, index) => ({
+    ...values,
+    at: end - 5000 * (count - 1 - index),
+  }))
+}
+
+export async function latest(): Promise<Latest> {
+  if (house.offline) throw new Error('Database offline')
+
+  const at = Date.now() - 500
   return {
-    now,
-    reading,
-    staleMs: 8000,
-    grid: {
-      state: 'up' as const,
-      lastGood: now,
-      since: null,
-      lastDown: null,
-      unavailableSince: null,
-      outages: [],
-    },
+    solar: { value: house.solar, at },
+    home: { value: house.home, at },
+    battery: { value: house.battery, at },
+    grid: { value: house.grid, at },
+    soc: { value: house.soc, at },
   }
 }
 
-export function snapshot(range: RangeKey): Snapshot {
-  const { history: buckets, dailyPower, today } = history.summary(now, range)
+export async function points(): Promise<Point[]> {
+  return recent(720)
+}
 
+export async function today(): Promise<TodaySlot[]> {
+  return []
+}
+
+export async function outages(): Promise<Outage[]> {
+  return []
+}
+
+export async function schedule(): Promise<Schedule> {
   return {
-    ...current(),
-    range,
-    history: buckets,
-    dailyPower,
-    today,
-    recentPower: recentPower([reading]),
-    prediction: null,
-    timeZone: 'UTC',
-    thresholds: defaultThresholds,
-    historyLoading: false,
-    chartGapMs: 15000,
+    state: 'ready',
+    observedAt: Date.now(),
+    targetSoc: 85,
+    permitted: true,
+    startsAt: Date.parse('2030-01-15T23:15:00-05:00'),
+    endsAt: Date.parse('2030-01-16T07:00:00-05:00'),
   }
 }

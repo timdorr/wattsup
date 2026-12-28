@@ -1,20 +1,9 @@
-import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
-import { mergeUpdate, type Snapshot, type Update } from './app/model'
+import { dashboardApi } from './app/api'
 
-const telemetry = createSlice({
-  name: 'telemetry',
-  initialState: null as Snapshot | null,
-  reducers: {
-    received: (state, action: PayloadAction<Update>) => mergeUpdate(state, action.payload),
-  },
-})
-
-export const { received } = telemetry.actions
-
-const createStore = defineStore({ reducer: { telemetry: telemetry.reducer } })
+const createStore = defineStore({ apis: [dashboardApi] })
 
 export default createStore
 
-export type AppState = ReturnType<ReturnType<typeof createStore>['getState']>
+export type AppStore = ReturnType<typeof createStore>

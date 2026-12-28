@@ -1,7 +1,8 @@
-import type { BatteryPrediction, GridCharge, Overnight } from '../model'
+import type { Live } from '../../server/dashboard'
 import type { RangeKey } from '../ranges'
 
 import { BatteryDetails } from './BatteryDetails'
+import { clock, shortTime } from './clock'
 import { Icon } from './icons'
 import { chargingHours } from './OvernightTarget'
 
@@ -17,18 +18,9 @@ const messages = {
 
 const answers = { yes: 'Yes', no: 'No', near: 'Near target' }
 
-interface Props {
-  sidebar: boolean
-  now: number
-  soc: number | null
-  overnight?: Overnight
-  prediction: BatteryPrediction
-  range: RangeKey
-  clock: Intl.DateTimeFormat
-}
+type Estimate = Live['prediction']
 
 function duration(hours: number, compact = false) {
-  if (hours === 0) return compact ? '0:00' : '0m'
   if (hours < 1 / 60) return '<1m'
 
   const minutes = Math.round(hours * 60)
@@ -42,20 +34,16 @@ function duration(hours: number, compact = false) {
   return `${Math.floor(rounded / 24)}d ${rounded % 24}h`
 }
 
-function destination(prediction: Extract<BatteryPrediction, { hoursRemaining: number }>) {
+function destination(prediction: Extract<Estimate, { hoursRemaining: number }>) {
   if (prediction.overnight) return 'target'
-  if (prediction.state === 'charging' && prediction.targetSoc === 100) return 'full'
-  return prediction.targetSoc + '%'
+  return prediction.state === 'charging' ? 'full' : prediction.targetSoc + '%'
 }
 
-function windowEstimate(
-  { startsAt, marginHours, projectedSoc }: GridCharge,
-  clock: Intl.DateTimeFormat,
-) {
-  const time = clock.format(startsAt).replace(':00', '')
-  const shortTime = time.toLowerCase().replace(/\s+([ap])m$/, '$1')
+function windowEstimate(charge: NonNullable<Estimate['gridCharge']>) {
+  const { startsAt, marginHours, projectedSoc } = charge
+  const time = shortTime(startsAt)
   const level = Math.round(projectedSoc) + '%'
-  const label = `${level} at ${shortTime}`
+  const label = `${level} at ${time.toLowerCase().replace(/\s+([ap])m$/, '$1')}`
   const description = `${level} at ${time}.`
 
   if (marginHours === null) return { time, level, label, description, color: 'text-label' }
@@ -74,12 +62,15 @@ function windowEstimate(
   } as const
 }
 
-export function Prediction({ prediction, sidebar, overnight, now, clock, range, soc }: Props) {
+interface Props extends Pick<Live, 'prediction' | 'schedule'> {
+  soc?: number
+  range: RangeKey
+}
+
+export function Prediction({ prediction, schedule, soc, range }: Props) {
   const { state, gridCharge } = prediction
-  const comparison =
-    gridCharge && gridCharge.startsAt > now ? windowEstimate(gridCharge, clock) : null
-  const size = sidebar && comparison ? 'text-badge narrow:text-caption' : 'text-caption'
-  const style = `flex h-42 items-center narrow:h-88 max-[380px]:text-scale ${size}`
+  const comparison = gridCharge && windowEstimate(gridCharge)
+  const style = 'flex h-42 items-center text-caption narrow:h-88 max-[380px]:text-scale'
 
   const moving = 'hoursRemaining' in prediction
   if (!moving && !comparison) {
@@ -96,18 +87,17 @@ export function Prediction({ prediction, sidebar, overnight, now, clock, range, 
   const session = moving && prediction.overnight
   const target = moving && destination(prediction)
   const label = moving
-    ? `${duration(prediction.hoursRemaining, sidebar && !!gridCharge)} to ${target}`
+    ? `${duration(prediction.hoursRemaining)} to ${target}`
     : messages[prediction.state]
-  const description = comparison ? `${label}. ${comparison.description}` : label
 
   const power = session
     ? 'Average charging power'
     : `Average ${charging ? 'charge' : 'discharge'} (${range})`
   const energy = charging ? `Energy until ${target}` : 'Available above reserve'
 
-  const schedule = overnight?.state === 'ready' ? overnight : null
+  const plan = schedule.state === 'ready' && schedule
   const { expected, requiredChargeKwh } = gridCharge ?? {}
-  const charge = comparison && schedule && expected && requiredChargeKwh !== undefined
+  const charge = comparison && plan && expected && requiredChargeKwh !== undefined
 
   let note: string | undefined
   if (session && session.late) {
@@ -120,22 +110,21 @@ export function Prediction({ prediction, sidebar, overnight, now, clock, range, 
 
   return (
     <BatteryDetails
-      sidebar={sidebar}
-      label={description}
+      label={comparison ? `${label}. ${comparison.description}` : label}
       rows={[
         moving && [power, Math.abs(prediction.averagePowerKw).toFixed(1) + ' kW'],
-        session && soc !== null && ['Current SOC', Math.round(soc) + '%'],
-        session && soc !== null && ['Overnight target', prediction.targetSoc + '%'],
+        session && soc !== undefined && ['Current SOC', Math.round(soc) + '%'],
+        session && ['Overnight target', prediction.targetSoc + '%'],
         moving && [energy, prediction.remainingKwh.toFixed(1) + ' kWh'],
         moving && ['Estimated time remaining', duration(prediction.hoursRemaining)],
         session && ['Estimated completion', clock.format(session.completionAt)],
 
         comparison && [`Projected SOC at ${comparison.time}`, comparison.level],
         comparison?.margin,
-        charge && ['Overnight target', schedule.targetSoc + '%'],
+        charge && ['Overnight target', plan.targetSoc + '%'],
         charge && ['Grid charge expected', answers[expected]],
         charge && ['Expected battery charge', requiredChargeKwh.toFixed(1) + ' kWh'],
-        (session || comparison) && schedule && ['Charging window', chargingHours(schedule)],
+        (session || comparison) && plan && ['Charging window', chargingHours(plan)],
       ]}
       note={note}
       className={style}

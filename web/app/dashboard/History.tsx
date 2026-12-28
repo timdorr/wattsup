@@ -1,14 +1,7 @@
-import type { Bucket } from '../model'
-import type { RangeKey } from '../ranges'
+import { PowerPlot, type ChartProps } from '../charts/Plot'
 
 import { Icon } from './icons'
-import { PlotFrame, type ChartProps } from './PlotFrame'
-import { RangeSelector } from './RangeSelector'
-
-interface HistoryProps extends ChartProps {
-  pendingRange: RangeKey | null
-  onRangeChange: (range: RangeKey) => void
-}
+import { RangeSelector, type SelectorProps } from './RangeSelector'
 
 function Legend({ name, color }: { name: string; color: string }) {
   return (
@@ -40,80 +33,24 @@ function Directions() {
   )
 }
 
-function limits(history: Bucket[]) {
-  let generation = 20_000
-  let exchange = 12_000
-
-  for (const { min, max } of history) {
-    generation = Math.max(generation, max.solar ?? 0, max.home ?? 0)
-    exchange = Math.max(
-      exchange,
-      max.battery ?? 0,
-      max.grid ?? 0,
-      -(min.battery ?? 0),
-      -(min.grid ?? 0),
-    )
-  }
-
-  return {
-    generation: Math.ceil(generation / 4_000) * 4,
-    exchange: Math.ceil(exchange / 4_000) * 4,
-  }
+interface Props extends SelectorProps {
+  plot: ChartProps
 }
 
-function Plot(props: ChartProps & { signed: boolean; limit: number }) {
-  const { signed, limit } = props
-  const height = signed ? 175 : 183
-  const labels = signed ? [`+${limit} kW`, 0, `−${limit}`] : [`${limit} kW`, limit / 2, 0]
-
-  const y = (watts: number) => (height * (1 - watts / (limit * 1000))) / (signed ? 2 : 1)
-
-  return (
-    <PlotFrame
-      {...props}
-      series={signed ? ['battery', 'grid'] : ['solar', 'home']}
-      y={y}
-      height={height}
-    >
-      {labels.map((label, index) => (
-        <div
-          key={label}
-          style={{ top: `${50 * index}%` }}
-          className={`absolute w-full border-t
-              ${signed && index === 1 ? 'border-baseline' : 'border-line'}`}
-        >
-          <span className="absolute right-full mr-18 -translate-y-1/2 text-scale narrow:mr-12">
-            {label}
-          </span>
-        </div>
-      ))}
-    </PlotFrame>
-  )
-}
-
-export function History(props: HistoryProps) {
-  const { range, history, historyLoading } = props.snapshot
-  const { generation, exchange } = limits(history)
-
+export function History({ plot, ...selector }: Props) {
   return (
     <section
       aria-label="Power history"
-      className={`col-start-1 row-start-1 flex min-h-0 flex-col narrow:mt-24
-        ${props.sidebar ? 'row-span-2' : ''}`}
+      className="col-start-1 row-start-1 flex min-h-0 flex-col narrow:mt-24"
     >
       <div className="flex h-42 items-center gap-44 pl-6 narrow:h-auto narrow:gap-32 narrow:pl-0 max-[350px]:gap-16">
         <Legend name="Solar" color="text-solar" />
         <Legend name="Home" color="text-home" />
 
-        <RangeSelector
-          range={range}
-          pendingRange={props.pendingRange}
-          onRangeChange={props.onRangeChange}
-          loading={historyLoading}
-        />
+        <RangeSelector {...selector} />
       </div>
 
-      <Plot {...props} limit={generation} signed={false} />
+      <PowerPlot {...plot} signed={false} />
 
       <div
         className="mt-(--chart-gap) flex h-42 items-center gap-x-44 pl-6
@@ -125,7 +62,7 @@ export function History(props: HistoryProps) {
         <Directions />
       </div>
 
-      <Plot {...props} limit={exchange} signed />
+      <PowerPlot {...plot} signed />
     </section>
   )
 }

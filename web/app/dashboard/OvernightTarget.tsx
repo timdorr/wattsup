@@ -1,51 +1,35 @@
-import type { ChargingSchedule, Overnight } from '../model'
+import type { Schedule } from '../../server/db'
 
 import { BatteryDetails } from './BatteryDetails'
+import { clock, shortTime } from './clock'
 import { Icon } from './icons'
-
-// The boundaries are already site-local wall times, including on DST changes.
-function wallTime(minute: number) {
-  const hour = Math.floor(minute / 60)
-  const minutes = minute % 60
-  const suffix = minutes ? ':' + String(minutes).padStart(2, '0') : ''
-
-  return `${hour % 12 || 12}${suffix} ${hour < 12 ? 'AM' : 'PM'}`
-}
-
-export function chargingHours(schedule: ChargingSchedule) {
-  return wallTime(schedule.startMinute) + ' – ' + wallTime(schedule.endMinute)
-}
 
 const messages = {
   unavailable: ['N/A', 'No valid overnight schedule is available.'],
   stale: ['Stale', 'The overnight schedule has not been read recently.'],
-  uncertain: ['Uncertain', 'Waiting for consistent schedule readings from the inverters.'],
 }
 
-interface Props {
-  overnight: Overnight
-  clock: Intl.DateTimeFormat
-  sidebar: boolean
+export function chargingHours({ startsAt, endsAt }: { startsAt: number; endsAt: number }) {
+  return shortTime(startsAt) + ' – ' + shortTime(endsAt)
 }
 
-export function OvernightTarget({ overnight, clock, sidebar }: Props) {
-  const ready = overnight.state === 'ready'
-  const disabled = ready && !overnight.permitted
-  const target = ready ? overnight.targetSoc + '%' : messages[overnight.state][0]
+export function OvernightTarget({ schedule }: { schedule: Schedule }) {
+  const ready = schedule.state === 'ready'
+  const disabled = ready && !schedule.permitted
+  const target = ready ? schedule.targetSoc + '%' : messages[schedule.state][0]
 
   return (
     <BatteryDetails
       centered
-      sidebar={sidebar}
       label={`Overnight target ${target}${disabled ? ', AC charging disabled' : ''}`}
       rows={[
         ['Overnight target', target],
-        ready && ['Charging window', chargingHours(overnight)],
+        ready && ['Charging window', chargingHours(schedule)],
         ready && ['AC charging for period', disabled ? 'Disabled' : 'Permitted'],
-        ready && ['Last updated', clock.format(overnight.observedAt)],
+        ready && ['Last updated', clock.format(schedule.observedAt)],
       ]}
-      note={ready ? undefined : messages[overnight.state][1]}
-      className={`h-48 text-scale narrow:ml-auto narrow:h-88 narrow:text-meta ${sidebar ? 'ml-auto' : ''}`}
+      note={ready ? undefined : messages[schedule.state][1]}
+      className="h-48 text-scale narrow:ml-auto narrow:h-88 narrow:text-meta"
     >
       <Icon name="target" className="size-26 text-home narrow:size-34" />
 

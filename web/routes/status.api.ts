@@ -1,7 +1,8 @@
 import { response } from '@reduxjs/waypoint'
 
-import type { Reading } from '../app/model'
-import { current } from '../server/telemetry.server'
+import { gridState, isFresh } from '../app/freshness'
+import type { Channel } from '../server/db'
+import { status } from '../server/dashboard'
 
 function magnitude(value: number | null) {
   return value === null ? null : Math.round(Math.abs(value))
@@ -13,44 +14,44 @@ function direction(value: number | null, positive: string, negative: string) {
   return value > 0 ? positive : negative
 }
 
-function iso(time: number | null) {
-  return time === null ? null : new Date(time).toISOString()
-}
-
-function quality(current: Reading | null, down: boolean) {
-  if (!current) return 'stale'
-  if (!down && current.grid === null) return 'partial'
-
-  const required = [current.solar, current.home, current.battery, current.soc]
-  return required.includes(null) ? 'partial' : 'live'
-}
-
-export function loader() {
+export async function loader() {
   const headers = { 'Cache-Control': 'no-store' }
-  const { reading, now, staleMs, grid } = current()
-  const measured = reading?.at ?? grid.lastGood
-  if (measured === null) {
+  const { latest = {}, outage = null } = (await status()) ?? {}
+  const now = Date.now()
+
+  const measured = Math.max(...Object.values(latest).map(({ at }) => at))
+  if (!Number.isFinite(measured)) {
     return response({ error: 'No measurement yet' }, { status: 503, headers })
   }
 
-  const fresh = reading && now - measured <= staleMs ? reading : null
-  const state = fresh ? grid.state : 'unknown'
-  const battery = fresh?.battery ?? null
-  const exchange = state === 'down' ? null : (fresh?.grid ?? null)
+  const value = (channel: Channel) => {
+    const sample = latest[channel]
+    return sample && isFresh(sample, now) ? sample.value : null
+  }
+
+  const state = gridState(latest, outage, now)
+  const down = state === 'down'
+  const battery = value('battery')
+  const grid = down ? null : value('grid')
+  const required = [value('solar'), value('home'), battery, value('soc')]
+  if (!down) required.push(grid)
+
+  let quality = required.includes(null) ? 'partial' : 'live'
+  if (!isFresh({ at: measured }, now)) quality = 'stale'
 
   return response(
     {
-      measured_at: iso(measured),
-      status: quality(fresh, state === 'down'),
-      solar_w: magnitude(fresh?.solar ?? null),
-      home_w: magnitude(fresh?.home ?? null),
+      measured_at: new Date(measured).toISOString(),
+      status: quality,
+      solar_w: magnitude(value('solar')),
+      home_w: magnitude(value('home')),
       battery_w: magnitude(battery),
       battery_direction: direction(battery, 'discharging', 'charging'),
-      battery_soc_pct: fresh?.soc ?? null,
-      grid_w: magnitude(exchange),
-      grid_direction: direction(exchange, 'importing', 'exporting'),
+      battery_soc_pct: value('soc'),
+      grid_w: magnitude(grid),
+      grid_direction: direction(grid, 'importing', 'exporting'),
       grid_state: state,
-      grid_outage_since: iso(grid.since),
+      grid_outage_since: outage && new Date(outage.start).toISOString(),
     },
     { headers },
   )
