@@ -15,6 +15,7 @@ let directory: string
 let path: string
 let outages: Outage[]
 let postgres: 'up' | 'down'
+let silentSince: number | null
 let slack: number
 let delivered: string[]
 let check: (now: number) => Promise<void>
@@ -36,7 +37,11 @@ function start() {
     path,
     'Home',
     {
-      latest: () => query(() => ({ soc: { value: 79, at: now }, grid: { value: 0, at: now } })),
+      latest: () =>
+        query(() => ({
+          soc: { value: 79, at: now },
+          grid: { value: 0, at: silentSince ?? now },
+        })),
       outages: () => query(() => outages),
     },
     send,
@@ -53,6 +58,7 @@ beforeEach(() => {
   path = join(directory, 'alerts.json')
   outages = [{ start: clock('09:00:00'), lastDown: clock('09:05:00'), end: clock('09:05:00') }]
   postgres = 'up'
+  silentSince = null
   slack = 200
   delivered = []
   start()
@@ -126,5 +132,21 @@ test('reports lost data after 30 seconds of failing queries, and how long it was
   expect(delivered).toEqual([
     'Home · Solar monitoring restored at 12:05 PM · Data unavailable for 5 minutes',
     'Home · Grid restored at 12:03 PM · Outage lasted 2 minutes',
+  ])
+})
+
+test('reports lost data when one inverter stops while the others still report SOC', async () => {
+  await check(clock('12:00:00'))
+
+  silentSince = clock('12:00:05')
+  await check(clock('12:00:30'))
+  expect(delivered).toEqual([])
+
+  await check(clock('12:00:40'))
+  silentSince = null
+  await check(clock('12:10:05'))
+  expect(delivered).toEqual([
+    'Home · Solar monitoring data unavailable · Last reading at 12:00 PM',
+    'Home · Solar monitoring restored at 12:10 PM · Data unavailable for 10 minutes',
   ])
 })

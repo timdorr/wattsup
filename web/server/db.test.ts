@@ -129,3 +129,12 @@ test('readings dated in the future are ignored', async () => {
   const hours = (await db.today()).reduce((sum, slot) => sum + slot.hours, 0)
   expect(hours).toBeCloseTo(10 / 3600, 6)
 })
+
+test('a silent inverter holds back the power readings but not SOC', async () => {
+  const at = await record('1....')
+  for (const device of [1, 2, 3]) await insert(at(4), device, steady)
+
+  const { soc, ...power } = await db.latest()
+  expect(soc?.at).toBe(at(4))
+  expect(Object.values(power).map((sample) => sample.at)).toEqual(Array(4).fill(at(0) + 1000))
+})

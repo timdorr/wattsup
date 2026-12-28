@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 
-import { isFresh } from '../app/freshness'
+import { isFresh, powerStatus } from '../app/freshness'
 import { timeZone } from '../app/time'
 
 import * as dashboard from './dashboard'
@@ -82,7 +82,7 @@ export function createAlerts(
       readers.outages().catch(failed),
     ])
 
-    const lastReading = latest && Math.max(...Object.values(latest).map(({ at }) => at))
+    const lastReading = latest && powerStatus(latest, now).newest
 
     // The first successful poll sets the baseline for future alerts.
     if (!state) {

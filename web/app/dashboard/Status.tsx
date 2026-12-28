@@ -1,23 +1,10 @@
 import type { Latest, Outage } from '../../server/db'
 import { channels } from '../charts/channels'
-import { gridState, isFresh } from '../freshness'
+import { gridState, type powerStatus } from '../freshness'
 import { timeZone } from '../time'
 
 import { clock } from './clock'
 import { Icon } from './icons'
-
-const meters = ['solar', 'home', 'battery', 'grid'] as const
-
-export function powerStatus(latest: Latest, now: number) {
-  const times = meters.flatMap((channel) => latest[channel]?.at ?? [])
-  const delayed = meters.filter((channel) => !isFresh(latest[channel], now))
-
-  return {
-    newest: times.length ? Math.max(...times) : null,
-    delayed,
-    unavailable: delayed.length === meters.length,
-  }
-}
 
 function elapsed(milliseconds: number) {
   const minutes = Math.floor(milliseconds / 60_000)
