@@ -131,6 +131,7 @@ export async function live(range: RangeKey): Promise<Live> {
     schedule: overnight,
     prediction: predictBattery(history, {
       now,
+      live: newest.battery,
       windowMs: ranges[recent].windowMs,
       outage: down.at(-1) ?? null,
       schedule: overnight,

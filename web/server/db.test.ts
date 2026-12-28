@@ -5,6 +5,8 @@ import { promisify } from 'node:util'
 import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
+import { isFresh } from '../app/freshness'
+
 const frameMs = 5000
 const slotMs = 300_000
 const inverters = [1, 2, 3, 4]
@@ -190,4 +192,19 @@ test('a silent inverter holds back the power readings but not SOC', async () => 
   const { soc, ...power } = await db.latest()
   expect(soc?.at).toBe(at(4))
   expect(Object.values(power).map((sample) => sample.at)).toEqual(Array(4).fill(at(0) + 1000))
+})
+
+test.each([
+  ['keeps discharging', 500, 'discharging'],
+  ['starts charging', -4000, 'unavailable'],
+  ['stops', 0, 'unavailable'],
+])('when the battery %s after the last full frame', async (_, battery, state) => {
+  await record('1'.repeat(12) + '...')
+  await setNow(start + 1600)
+  for (const device of inverters) await insert(start, device, { 190: battery, 184: 80 })
+
+  const { now, latest, prediction } = await dashboard.live('5m')
+  expect(latest.battery?.value).toBe(4 * battery)
+  expect(isFresh(latest.battery, now) && isFresh(latest.soc, now)).toBe(true)
+  expect(prediction.state).toBe(state)
 })

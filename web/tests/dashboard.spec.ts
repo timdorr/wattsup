@@ -66,6 +66,14 @@ test('an open page follows new readings and recovers from a lost connection', as
   house.solar = 12_300
   await expect(page.getByText('12.3', { exact: true })).toBeVisible()
 
+  const estimate = page.getByRole('button', { name: /to full/ })
+  await expect(estimate).toBeVisible()
+  house.battery = 16_000
+  await expect(page.getByText('Discharging')).toBeVisible()
+  await expect(estimate).toBeHidden()
+  house.battery = -10_000
+  await expect(estimate).toBeVisible()
+
   house.offline = true
   await expect(page.getByText('Reconnecting')).toBeVisible()
   await expect(page.getByText('12.3', { exact: true })).toBeVisible()

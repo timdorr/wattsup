@@ -1,6 +1,6 @@
 import { isFresh, maxGapMs } from '../app/freshness'
 
-import type { Frame, Outage, Power, Schedule } from './db'
+import type { Frame, Latest, Outage, Power, Schedule } from './db'
 
 export interface GridCharge {
   startsAt: number
@@ -33,6 +33,7 @@ export type Prediction = (
 
 interface Conditions {
   now: number
+  live: Latest['battery']
   windowMs: number
   outage: Outage | null
   schedule: Schedule
@@ -49,6 +50,11 @@ const minimumSessionMs = 30_000
 
 function direction(watts: number) {
   return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)
+}
+
+// Small differences around the deadband are noise.
+function turned(from: number, to: number) {
+  return direction(from) !== direction(to) && direction(to - from) !== 0
 }
 
 export function batteryMode({ battery, solar, home, grid }: Power): Mode {
@@ -168,9 +174,10 @@ function project(estimate: Prediction, { at, soc }: Frame, startsAt: number, tar
 }
 
 export function predictBattery(frames: Frame[], conditions: Conditions): Prediction {
-  const { now, windowMs, outage, schedule } = conditions
+  const { now, live, windowMs, outage, schedule } = conditions
   const reading = frames.at(-1)
   if (!reading || !isFresh(reading, now, maxGapMs)) return { state: 'unavailable' }
+  if (!live || turned(reading.battery, live.value)) return { state: 'unavailable' }
 
   const { at, soc, solar } = reading
   const mode = batteryMode(reading)

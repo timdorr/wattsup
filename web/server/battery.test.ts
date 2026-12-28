@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { predictionRange, ranges, type RangeKey } from '../app/ranges'
 
 import { batteryMode, predictBattery } from './battery'
-import type { Frame, Outage, Schedule } from './db'
+import type { Frame, Latest, Outage, Schedule } from './db'
 
 type Values = Omit<Frame, 'at'>
 type Load = (age: number) => Values | null
@@ -30,7 +30,12 @@ const idle = { soc: 88, battery: 0, home: 4000, solar: 0, grid: 4000 }
 function forecast(
   now: number,
   sample: Values | Load,
-  options: { range?: RangeKey; schedule?: Schedule; outage?: Outage } = {},
+  options: {
+    range?: RangeKey
+    schedule?: Schedule
+    outage?: Outage
+    live?: Latest['battery']
+  } = {},
 ) {
   const { windowMs } = ranges[predictionRange(options.range ?? '5m')]
   const frames: Frame[] = []
@@ -40,7 +45,8 @@ function forecast(
     if (values) frames.push({ ...values, at: now - age * 1000 })
   }
 
-  return predictBattery(frames, { now, windowMs, outage: null, schedule, ...options })
+  const live = { value: frames.at(-1)!.battery, at: now }
+  return predictBattery(frames, { now, live, windowMs, outage: null, schedule, ...options })
 }
 
 test.each([
@@ -242,6 +248,22 @@ test('only fresh, permitted settings and a live grid support AC estimates', () =
     targetSoc: 20,
   })
 })
+
+test.each([
+  [3840, 200, 'discharging'],
+  [3840, 0, 'unavailable'],
+  [3840, -16_000, 'unavailable'],
+  [120, 90, 'discharging'],
+  [0, 90, 'holding'],
+  [90, 120, 'holding'],
+  [0, 3840, 'unavailable'],
+])(
+  'after averaging %i W, a live reading of %i W makes the estimate %s',
+  (battery, value, state) => {
+    const live = { value, at: evening }
+    expect(forecast(evening, { ...discharge, battery }, { live }).state).toBe(state)
+  },
+)
 
 test('an estimate lasts through a short gap and starts again after a long one', () => {
   expect(forecast(evening, (age) => (age < 15 ? null : discharge)).state).toBe('discharging')
