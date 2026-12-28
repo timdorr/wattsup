@@ -1,6 +1,7 @@
 import type { Latest, Outage } from '../server/db'
 
 export const staleMs = 15_000
+export const maxGapMs = 20_000
 
 export function isFresh(sample: { at: number } | undefined, now: number) {
   return sample !== undefined && now - sample.at < staleMs

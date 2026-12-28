@@ -1,5 +1,6 @@
 import postgres from 'postgres'
 
+import { maxGapMs } from '../app/freshness'
 import { timeZone } from '../app/time'
 
 // Positive values mean battery discharge and grid import.
@@ -32,7 +33,7 @@ export interface Outage {
 
 export interface TodaySlot {
   at: number
-  until: number
+  hours: number
   solar: number
   home: number
   imported: number
@@ -128,16 +129,23 @@ export async function points(slotMs: number, since: number): Promise<Point[]> {
 }
 
 export async function today(): Promise<TodaySlot[]> {
+  // Hold each frame through short gaps. Longer ones add no energy.
   return sql<TodaySlot[]>`
+    WITH frame AS (
+      SELECT *, lead(bucket) OVER (ORDER BY bucket) - bucket AS step
+      FROM site_power
+      WHERE bucket >= date_trunc('day', now(), ${timeZone})
+    )
     SELECT
       time_bucket('5 minutes', bucket) AS at,
-      max(bucket) + INTERVAL '5 seconds' AS until,
+      extract(epoch FROM sum(
+        CASE WHEN step <= ${maxGapMs} * INTERVAL '1 millisecond' THEN step ELSE INTERVAL '5 seconds' END
+      ))::float8 / 3600 AS hours,
       avg(solar) AS solar,
       avg(home) AS home,
       avg(greatest(grid, 0)) AS imported,
       avg(greatest(-grid, 0)) AS exported
-    FROM site_power
-    WHERE bucket >= date_trunc('day', now(), ${timeZone})
+    FROM frame
     GROUP BY 1
     ORDER BY 1
   `

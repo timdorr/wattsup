@@ -1,4 +1,4 @@
-import { isFresh } from '../app/freshness'
+import { isFresh, maxGapMs } from '../app/freshness'
 
 import type { Frame, Outage, Power, Schedule } from './db'
 
@@ -46,7 +46,6 @@ const minimumSoc = 20
 const maximumSoc = 100
 const deadbandW = 100
 const minimumSessionMs = 30_000
-const maxGapMs = 20_000
 
 function direction(watts: number) {
   return Math.abs(watts) <= deadbandW ? 0 : Math.sign(watts)

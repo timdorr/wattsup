@@ -1,0 +1,87 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+
+import postgres from 'postgres'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+
+const frameMs = 5000
+const inverters = [1, 2, 3, 4]
+// Per inverter. The site makes 12 kW of solar and imports 2 kW.
+const steady = { 186: 3000, 187: 0, 188: 0, 178: 100, 190: 500, 169: 50, 184: 80 }
+
+let container: string
+let sql: postgres.Sql
+let dashboard: typeof import('./dashboard')
+
+function docker(...args: string[]) {
+  return execFileSync('docker', args, { encoding: 'utf8' }).trim()
+}
+
+beforeAll(async () => {
+  container = docker(
+    ...['run', '--rm', '--detach', '--publish', '127.0.0.1::5432'],
+    ...['--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'timescale/timescaledb:2.32.2-pg17'],
+    // Refreshes would keep rows that a later test deletes.
+    ...['-c', 'timescaledb.max_background_workers=0'],
+  )
+  const [host, port] = docker('port', container, '5432').split(':')
+  for (const [name, value] of Object.entries({ HOST: host, PORT: port, USER: 'postgres' })) {
+    vi.stubEnv(`PG${name}`, value)
+  }
+  vi.stubEnv('PGDATABASE', 'postgres')
+
+  sql = postgres({ onnotice: () => {} })
+  await vi.waitFor(() => sql`SELECT`, { timeout: 30_000, interval: 250 })
+
+  for (const name of [
+    '20250618141940_create_metrics_table',
+    '20261228170000_create_site_power',
+  ]) {
+    const migration = readFileSync(`../db/migrations/${name}.sql`, 'utf8')
+    await sql.unsafe(migration.split('-- migrate:down')[0])
+  }
+
+  dashboard = await import('./dashboard')
+}, 60_000)
+
+afterAll(async () => {
+  await sql?.end()
+  if (container) docker('rm', '--force', container)
+})
+
+beforeEach(() => sql`DELETE FROM metrics`)
+
+async function insert(time: number, device: number, values: Record<number, number>) {
+  const rows = Object.entries(values).map(([register, value]) => ({
+    time: new Date(time),
+    device_id: device,
+    register_address: Number(register),
+    value,
+  }))
+  await sql`INSERT INTO metrics ${sql(rows)}`
+}
+
+// Each character is one five-second frame, ending with the last full one:
+// 1 for normal readings, 0 for no grid power and a dot for no readings.
+async function record(pattern: string, values = {}) {
+  const end = Math.floor(Date.now() / frameMs) * frameMs
+  const at = (index: number) => end - (pattern.length - index) * frameMs
+
+  for (const [index, frame] of [...pattern].entries()) {
+    if (frame === '.') continue
+    const grid = frame === '0' ? { 169: 0 } : {}
+    for (const device of inverters) {
+      await insert(at(index) + 1000, device, { ...steady, ...grid, ...values })
+    }
+  }
+
+  return at
+}
+
+test('energy covers measured time and short gaps only', async () => {
+  await record('1......1..1')
+
+  const { today } = await dashboard.live('5m')
+  expect(today.solar).toBeCloseTo((12 * (5 + 15 + 5)) / 3600, 6)
+  expect(today.imported).toBeCloseTo((2 * (5 + 15 + 5)) / 3600, 6)
+})

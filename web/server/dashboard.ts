@@ -78,10 +78,9 @@ const tail = cached(1000, (range: RangeKey) => pointsSince(range, tailMs))
 function totals(slots: db.TodaySlot[]) {
   const energy = { solar: 0, home: 0, imported: 0, exported: 0 }
 
-  for (const [index, slot] of slots.entries()) {
-    const elapsed = index === slots.length - 1 ? slot.until - slot.at : 5 * 60_000
+  for (const slot of slots) {
     for (const key of ['solar', 'home', 'imported', 'exported'] as const) {
-      energy[key] += (slot[key] * elapsed) / 3_600_000_000
+      energy[key] += (slot[key] * slot.hours) / 1000
     }
   }
 
