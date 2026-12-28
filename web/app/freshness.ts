@@ -1,7 +1,8 @@
-import type { Latest, Outage } from '../server/db'
+import type { Latest, Outage, Schedule } from '../server/db'
 
 export const staleMs = 15_000
 export const maxGapMs = 20_000
+const scheduleStaleMs = 180_000
 
 const meters = ['solar', 'home', 'battery', 'grid'] as const
 
@@ -18,6 +19,13 @@ export function powerStatus(latest: Latest, now: number) {
     delayed,
     unavailable: delayed.length === meters.length,
   }
+}
+
+export function currentSchedule(schedule: Schedule, now: number): Schedule {
+  if (schedule.state !== 'ready') return schedule
+  return isFresh({ at: schedule.observedAt }, now, scheduleStaleMs)
+    ? schedule
+    : { state: 'stale' }
 }
 
 export function ongoing(outages: Outage[]) {

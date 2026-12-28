@@ -1,6 +1,6 @@
 import { setTimeout } from 'node:timers/promises'
 
-import { isFresh, ongoing } from '../app/freshness'
+import { currentSchedule, isFresh, ongoing } from '../app/freshness'
 import { predictionRange, ranges, slotOf, tailMs, type RangeKey } from '../app/ranges'
 
 import { predictBattery, type Prediction } from './battery'
@@ -111,7 +111,7 @@ function tip(points: db.Point[], slotMs: number, newest: db.Latest, now: number)
 
 export async function live(range: RangeKey): Promise<Live> {
   const recent = predictionRange(range)
-  const [newest, down, overnight, slots, history, points] = await Promise.all([
+  const [newest, down, settings, slots, history, points] = await Promise.all([
     latest(),
     outages(),
     schedule(),
@@ -121,6 +121,7 @@ export async function live(range: RangeKey): Promise<Live> {
   ])
 
   const now = Date.now()
+  const overnight = currentSchedule(settings, now)
   const { windowMs, slotMs } = ranges[range]
 
   return {

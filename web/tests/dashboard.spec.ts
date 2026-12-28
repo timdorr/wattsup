@@ -53,6 +53,7 @@ test('an open page follows new readings and recovers from a lost connection', as
   if (!isRunnableDevEnvironment(rsc)) throw new Error('Missing Waypoint RSC runner')
   const { house } = await rsc.runner.import<typeof import('./fixtures')>('/tests/fixtures.ts')
 
+  await page.clock.install()
   const live = page.waitForResponse(/\/wattsup\/live/)
   await page.goto(origin)
   await live
@@ -68,7 +69,11 @@ test('an open page follows new readings and recovers from a lost connection', as
   house.offline = true
   await expect(page.getByText('Reconnecting')).toBeVisible()
   await expect(page.getByText('12.3', { exact: true })).toBeVisible()
+  await expect(target).toHaveText('85%')
+  await page.clock.fastForward('03:00')
+  await expect(target).toHaveText('Stale')
 
   house.offline = false
   await expect(page.getByText('Live', { exact: true })).toBeVisible()
+  await expect(target).toHaveText('85%')
 })

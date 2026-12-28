@@ -5,7 +5,7 @@ import type { ChartProps } from '../charts/Plot'
 import { mergePoints } from '../charts/points'
 import { timeline } from '../charts/timeline'
 import { Tooltip, type Cursor } from '../charts/Tooltip'
-import { isFresh, ongoing, powerStatus } from '../freshness'
+import { currentSchedule, isFresh, ongoing, powerStatus } from '../freshness'
 import type { RangeKey } from '../ranges'
 
 import { History } from './History'
@@ -47,7 +47,7 @@ function Plots(props: PlotsProps) {
       <BatteryLevel
         plot={plot}
         soc={latest?.soc}
-        schedule={schedule}
+        schedule={currentSchedule(schedule, now)}
         prediction={current ? prediction : unavailable}
         range={range}
         now={now}

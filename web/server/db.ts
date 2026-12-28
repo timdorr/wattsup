@@ -192,7 +192,6 @@ export async function schedule(): Promise<Schedule> {
       targetSoc: number | null
       permitted: boolean | null
       observedAt: number
-      stale: boolean
       startsAt: number
       endsAt: number
     }[]
@@ -203,8 +202,7 @@ export async function schedule(): Promise<Schedule> {
         max(value) FILTER (WHERE register = 250) AS closes,
         max(value) FILTER (WHERE register = 273) AS "targetSoc",
         bool_or(value & 1 = 1) FILTER (WHERE register = 279) AS permitted,
-        min(time) AS "observedAt",
-        min(time) < now() - INTERVAL '3 minutes' AS stale
+        min(time) AS "observedAt"
       FROM unnest(ARRAY[250, 255, 273, 279]) AS register
       CROSS JOIN LATERAL (
         SELECT time, value
@@ -231,13 +229,12 @@ export async function schedule(): Promise<Schedule> {
     LIMIT 1
   `
 
-  const { opens, closes, targetSoc, permitted, stale, observedAt, startsAt, endsAt } = row
+  const { opens, closes, targetSoc, permitted, observedAt, startsAt, endsAt } = row
   if (opens === null || closes === null || targetSoc === null || permitted === null) {
     return { state: 'unavailable' }
   }
   if (!isClock(opens) || !isClock(closes) || opens === closes) return { state: 'unavailable' }
   if (targetSoc < 0 || targetSoc > 100) return { state: 'unavailable' }
-  if (stale) return { state: 'stale' }
 
   return { state: 'ready', observedAt, targetSoc, permitted, startsAt, endsAt }
 }
