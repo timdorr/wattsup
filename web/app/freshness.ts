@@ -5,8 +5,8 @@ export const maxGapMs = 20_000
 
 const meters = ['solar', 'home', 'battery', 'grid'] as const
 
-export function isFresh(sample: { at: number } | undefined, now: number) {
-  return sample !== undefined && Math.abs(now - sample.at) < staleMs
+export function isFresh(sample: { at: number } | undefined, now: number, limit = staleMs) {
+  return sample !== undefined && Math.abs(now - sample.at) < limit
 }
 
 export function powerStatus(latest: Latest, now: number) {

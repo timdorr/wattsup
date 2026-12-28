@@ -170,7 +170,7 @@ function project(estimate: Prediction, { at, soc }: Frame, startsAt: number, tar
 export function predictBattery(frames: Frame[], conditions: Conditions): Prediction {
   const { now, windowMs, outage, schedule } = conditions
   const reading = frames.at(-1)
-  if (!reading || !isFresh(reading, now)) return { state: 'unavailable' }
+  if (!reading || !isFresh(reading, now, maxGapMs)) return { state: 'unavailable' }
 
   const { at, soc, solar } = reading
   const mode = batteryMode(reading)

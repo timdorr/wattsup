@@ -243,8 +243,9 @@ test('only fresh, permitted settings and a live grid support AC estimates', () =
   })
 })
 
-test('fresh measurements after a gap can establish a new prediction', () => {
-  expect(forecast(evening, (age) => (age < 15 ? null : discharge)).state).toBe('unavailable')
+test('an estimate lasts through a short gap and starts again after a long one', () => {
+  expect(forecast(evening, (age) => (age < 15 ? null : discharge)).state).toBe('discharging')
+  expect(forecast(evening, (age) => (age < 20 ? null : discharge)).state).toBe('unavailable')
   const result = forecast(evening, (age) => (age > 90 ? null : discharge))
   expect(result).toMatchObject({ averagePowerKw: 3.84, gridCharge: { projectedSoc: 83 } })
 })
