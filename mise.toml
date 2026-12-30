@@ -2,3 +2,29 @@
 go = "1.27"
 node = "26"
 pnpm = "12"
+
+[tasks.build]
+description = "Build the Go collector as ./wattsup"
+run = "go build -o wattsup"
+
+[tasks.start]
+alias = "run"
+description = "Run the Go collector with wattsup.json"
+run = "go run ."
+
+[tasks.fmt]
+description = "Format the Go collector"
+run = "go fmt ./..."
+
+[tasks.vet]
+alias = "lint"
+description = "Check the Go collector with go vet"
+run = "go vet ./..."
+
+[tasks.test]
+description = "Run the Go collector tests"
+run = "go test ./..."
+
+[tasks.check]
+description = "Run go vet and the collector tests"
+depends = ["vet", "test"]
