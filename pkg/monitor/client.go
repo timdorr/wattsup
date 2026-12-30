@@ -57,17 +57,17 @@ func (m *ModbusClientImpl) ReadHoldingRegisters(address, quantity uint16) ([]byt
 	return data, err
 }
 
-func (m *ModbusClientImpl) WriteOvernightSOC(target uint16, expiresAt time.Time) error {
-	if m.handler.SlaveId != 1 || target < 20 || target > 100 {
-		return errors.New("invalid master or overnight SOC target")
+func (m *ModbusClientImpl) writeTOU(address, value uint16, expiresAt time.Time) error {
+	if m.handler.SlaveId != 1 {
+		return errors.New("TOU writes require master ID 1")
 	}
 
 	time.Sleep(time.Until(m.nextRequest))
 	if !time.Now().Before(expiresAt) {
-		return errOvernightSOCExpired
+		return errTOUExpired
 	}
 
-	_, err := m.client.WriteMultipleRegisters(overnightSOCRegister, 1, binary.BigEndian.AppendUint16(nil, target))
+	_, err := m.client.WriteMultipleRegisters(address, 1, binary.BigEndian.AppendUint16(nil, value))
 	m.nextRequest = time.Now().Add(frameDelay)
 	return err
 }

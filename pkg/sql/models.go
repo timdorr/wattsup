@@ -15,13 +15,15 @@ type Metric struct {
 	Value           pgtype.Int4
 }
 
-type OvernightSocCommand struct {
-	ID          int64
-	CreatedAt   pgtype.Timestamptz
-	Source      string
-	TargetSoc   int16
-	PreviousSoc pgtype.Int2
-	Status      string
-	CompletedAt pgtype.Timestamptz
-	Error       pgtype.Text
+type TouCommand struct {
+	ID            int64
+	CreatedAt     pgtype.Timestamptz
+	Source        string
+	Slot          int16
+	Setting       string
+	Value         int32
+	PreviousValue pgtype.Int4
+	Status        string
+	CompletedAt   pgtype.Timestamptz
+	Error         pgtype.Text
 }

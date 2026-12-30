@@ -122,54 +122,63 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     ./wattsup
     ```
 
-## Overnight battery SOC target
+## Time of Use (TOU) commands
 
-Inverter writes are **off by default**. Confirm that device ID 1 is the master and appears exactly once in `devices`. With `DATABASE_URL` set to the collector database, run `dbmate up` as the migration owner. Grant the permissions below, add `"allow_overnight_soc_writes": true` at the top level of `wattsup.json`, and restart the collector. Look for `Listening for overnight SOC commands` in the log.
-
-For the dashboard, configure `register_groups` to read addresses 250, 255, 273 and 279 on device ID 1 at an interval such as `1m`. Include 273 on each follower to verify propagation independently through scheduled telemetry.
+Run `dbmate up` with `DATABASE_URL` set to the collector's database. Confirm device ID 1 is the master. On startup the collector automatically listens for commands when there is exactly one ID 1 monitor. A missing or duplicate master or a listener failure leaves telemetry running. Restart the collector to resume listening after a failure.
 
 ### PostgreSQL permissions
 
-Use separate roles with database access and schema `USAGE`. Grant only the following privileges on `overnight_soc_commands` in addition to existing telemetry permissions.
+**Only trusted publishers should be able to insert commands.** Use separate roles with database access and schema `USAGE`. Check inherited and default grants. Keep `PUBLIC`, the public dashboard and the widget API free of command-writing privileges.
 
-| Role | Privileges |
+| Role | Privileges on `tou_commands` |
 |---|---|
-| Trusted publisher | `INSERT (target_soc, source)` and [`SELECT (id)` for `RETURNING`](https://www.postgresql.org/docs/17/sql-insert.html) |
-| Collector | `SELECT (id, created_at, status, target_soc)` and `UPDATE (previous_soc, status, completed_at, error)` |
+| Trusted publisher | `INSERT (slot, setting, value, source)` and `SELECT (id)` for `RETURNING` |
+| Collector | `SELECT (id, created_at, slot, setting, value, status)` and `UPDATE (previous_value, status, completed_at, error)` |
 | History reader | `SELECT` |
 
-Keep the public dashboard and widget API read-only. Do not give them or `PUBLIC` command-writing privileges.
+### Change one setting
 
-### Request and verify a change
+Each insert requests one integer value for one slot (1 through 6). The source defaults to `manual`.
 
-Submit a whole percentage from 20 through 100 at any time. The source defaults to `manual`. An automated publisher can include `source` in the same insert with the value `'prediction'`.
+| Setting | Value | Registers for slots 1 through 6 |
+|---|---|---|
+| `soc` | 20 to 100 percent, independent of charge permission | 268 to 273 |
+| `start_time` | Decimal HHMM from 0 to 2359. Use 0 for midnight and 700 for 07:00. | 250 to 255 |
+| `power` | 0 to 15,000 W in whole watts, without scaling for parallel units | 256 to 261 |
+| `charge` | 0 to disable or 1 to enable. Only bit 0 changes. | 274 to 279 |
+
+The collector reads all six starts before changing one. They must remain strictly increasing, with slot 6 wrapping to slot 1 the next day. Check that Sell is off before enabling Charge, as advised in the [Sol-Ark TOU application note](https://www.sol-ark.com/wp-content/uploads/prod-doc/TOU_Appnote_TB-00026_Rev3_27Aug2026.pdf). The collector preserves every other flag.
+
+The accepted power range follows the [community Sol-Ark 15K implementation](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/custom_components/solark15k/number.py). Its 100 W UI step does not establish a hardware restriction. The [register research](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/docs/tou-modbus-research.md) and that implementation inform these mappings. Only slot 6 SOC has been write-tested on our hardware.
 
 ```sql
-INSERT INTO overnight_soc_commands (target_soc) VALUES (85) RETURNING id;
+INSERT INTO tou_commands (slot, setting, value) VALUES (6, 'soc', 85) RETURNING id;
 
-SELECT id, created_at, source, target_soc, previous_soc, status, completed_at, error
-FROM overnight_soc_commands
+SELECT id, created_at, source, slot, setting, value, previous_value, status, completed_at, error
+FROM tou_commands
 ORDER BY id DESC LIMIT 10;
 ```
 
-An insert trigger sends only the row ID on `wattsup_overnight_soc`. The collector claims only the newest command if it is still `pending` and less than 30 seconds old. It commits `processing` before checking the master's 23:00 to 07:00 schedule, charge permission and current target.
+An insert trigger sends only the row ID on `wattsup_tou`. The collector claims a `pending` command only if no newer row exists for the same slot and setting. It commits `processing` before reading the master. The write must start within 30 seconds of `created_at`. If a claimed command expires first, it fails without writing. After a single FC16, the collector reads the register back even after a timeout or expiry.
 
-The collector must start the write within 30 seconds of `created_at`. If a claimed command expires before transmission, the collector records `failed` without writing. Otherwise, it writes register 273 once if the target differs. After transmission, it reads back the target and records the result even if the deadline passes or the acknowledgement times out.
-
-- `applied` means the master confirmed the target, including when it was already set.
+- `applied` means a fresh master read confirmed the setting, including when it already matched.
 - `failed` means the collector could not proceed or the master rejected the write.
-- `unverified` means the write may have succeeded. Check fresh telemetry before deciding whether to submit another request.
+- `unverified` means the write may have succeeded. Check fresh telemetry before submitting another request.
 
-The collector buffers the master's fresh register 273 reading even when the target was already set. Check the dashboard's overnight target or inspect the latest register 273 readings.
+Delivery is best effort. Missed, superseded or expired requests can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup.
+
+### Verify through telemetry
+
+Configure `register_groups` to poll addresses 250 through 261 and 268 through 279 with `encoding` set to `uint16`, for example every `1m` on all devices. The existing dashboard uses ID 1 registers 250, 255, 273 and 279 for its overnight view. Use `metrics` to inspect any slot and check follower propagation on the normal polling schedule.
+
+Confirmed master readings enter the normal telemetry buffer immediately, including unchanged settings. For `charge`, history records logical 0 or 1 while telemetry stores the full flags word. For example, inspect slot 6 with the following query.
 
 ```sql
-SELECT DISTINCT ON (device_id) device_id, time, value AS target_soc
+SELECT DISTINCT ON (device_id, register_address) device_id, register_address, time, value
 FROM metrics
-WHERE register_address = 273 AND time > now() - interval '5 minutes'
-ORDER BY device_id, time DESC;
+WHERE register_address IN (255, 261, 273, 279) AND time > now() - interval '5 minutes'
+ORDER BY device_id, register_address, time DESC;
 ```
-
-Delivery is best effort. Missed requests and those that expire or are superseded before the claim can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup. If the listener stops, telemetry continues. Restart the collector to resume listening.
 
 ## 🔧 Development
 
@@ -179,8 +188,6 @@ Delivery is best effort. Missed requests and those that expire or are superseded
 # Run all tests
 go test -v ./...
 ```
-
-Set `WATTSUP_TEST_DATABASE_URL` to a migrated test database to include the command claim test. It uses a temporary table without the notification trigger.
 
 ### Project Structure
 

@@ -20,8 +20,6 @@ type Config struct {
 	Devices        []Device        `json:"devices"`
 	Registers      []Register      `json:"registers"`
 	RegisterGroups []RegisterGroup `json:"register_groups"`
-
-	AllowOvernightSOCWrites bool `json:"allow_overnight_soc_writes"`
 }
 
 type BufferConfig struct {

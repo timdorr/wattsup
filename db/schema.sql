@@ -30,14 +30,14 @@ COMMENT ON EXTENSION timescaledb IS 'Enables scalable inserts and complex querie
 
 
 --
--- Name: notify_overnight_soc(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: notify_tou_command(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.notify_overnight_soc() RETURNS trigger
+CREATE FUNCTION public.notify_tou_command() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-  PERFORM pg_notify('wattsup_overnight_soc', NEW.id::text);
+  PERFORM pg_notify('wattsup_tou', NEW.id::text);
   RETURN NEW;
 END;
 $$;
@@ -236,39 +236,6 @@ CREATE VIEW public.metrics_hourly AS
 
 
 --
--- Name: overnight_soc_commands; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.overnight_soc_commands (
-    id bigint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    source text DEFAULT 'manual'::text NOT NULL,
-    target_soc smallint NOT NULL,
-    previous_soc smallint,
-    status text DEFAULT 'pending'::text NOT NULL,
-    completed_at timestamp with time zone,
-    error text,
-    CONSTRAINT overnight_soc_commands_previous_soc_check CHECK (((previous_soc >= 20) AND (previous_soc <= 100))),
-    CONSTRAINT overnight_soc_commands_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'applied'::text, 'failed'::text, 'unverified'::text]))),
-    CONSTRAINT overnight_soc_commands_target_soc_check CHECK (((target_soc >= 20) AND (target_soc <= 100)))
-);
-
-
---
--- Name: overnight_soc_commands_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-ALTER TABLE public.overnight_soc_commands ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME public.overnight_soc_commands_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-
---
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -306,11 +273,38 @@ UNION ALL
 
 
 --
--- Name: overnight_soc_commands overnight_soc_commands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: tou_commands; Type: TABLE; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.overnight_soc_commands
-    ADD CONSTRAINT overnight_soc_commands_pkey PRIMARY KEY (id);
+CREATE TABLE public.tou_commands (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    slot smallint NOT NULL,
+    setting text NOT NULL,
+    value integer NOT NULL,
+    previous_value integer,
+    status text DEFAULT 'pending'::text NOT NULL,
+    completed_at timestamp with time zone,
+    error text,
+    CONSTRAINT tou_commands_check CHECK ((((setting = 'soc'::text) AND ((value >= 20) AND (value <= 100))) OR ((setting = 'start_time'::text) AND ((value >= 0) AND (value <= 2359)) AND ((value % 100) < 60)) OR ((setting = 'power'::text) AND ((value >= 0) AND (value <= 15000))) OR ((setting = 'charge'::text) AND (value = ANY (ARRAY[0, 1]))))),
+    CONSTRAINT tou_commands_slot_check CHECK (((slot >= 1) AND (slot <= 6))),
+    CONSTRAINT tou_commands_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'applied'::text, 'failed'::text, 'unverified'::text])))
+);
+
+
+--
+-- Name: tou_commands_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.tou_commands ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tou_commands_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -319,6 +313,14 @@ ALTER TABLE ONLY public.overnight_soc_commands
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: tou_commands tou_commands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tou_commands
+    ADD CONSTRAINT tou_commands_pkey PRIMARY KEY (id);
 
 
 --
@@ -371,10 +373,10 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 
 
 --
--- Name: overnight_soc_commands notify_overnight_soc; Type: TRIGGER; Schema: public; Owner: -
+-- Name: tou_commands notify_tou_command; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER notify_overnight_soc AFTER INSERT ON public.overnight_soc_commands FOR EACH ROW EXECUTE FUNCTION public.notify_overnight_soc();
+CREATE TRIGGER notify_tou_command AFTER INSERT ON public.tou_commands FOR EACH ROW EXECUTE FUNCTION public.notify_tou_command();
 
 
 --
