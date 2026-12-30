@@ -15,7 +15,7 @@ type ModbusClient interface {
 	Connect() error
 	Close() error
 	ReadHoldingRegisters(address, quantity uint16) (results []byte, err error)
-	WriteOvernightSOC(target uint16) error
+	WriteOvernightSOC(target uint16, expiresAt time.Time) error
 }
 
 type MetricSink interface {
@@ -105,7 +105,7 @@ func (m *Monitor) watch(ctx context.Context) error {
 			log.WithField("device", m.deviceName).Info("Stopping monitor...")
 			return nil
 		case request := <-requests:
-			result, resetPort := m.applyOvernightSOC(ctx, request.target)
+			result, resetPort := m.applyOvernightSOC(ctx, request.target, request.expiresAt)
 			request.result <- result
 			if resetPort {
 				_ = m.client.Close()

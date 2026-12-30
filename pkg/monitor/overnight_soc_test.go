@@ -17,18 +17,19 @@ func TestOvernightSOCHandoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := Monitor{deviceID: 1, socWrites: make(chan overnightSOCRequest)}
 		start := time.Now()
+		expiresAt := start.Add(30 * time.Second)
 		for _, target := range []int16{-1, 19, 101} {
-			if result := m.SetOvernightSOC(t.Context(), target); result.Status != "failed" || result.Err == nil {
+			if result := m.SetOvernightSOC(t.Context(), target, expiresAt); result.Status != "failed" || result.Err == nil {
 				t.Fatalf("accepted %d", target)
 			}
 		}
 		m.deviceID = 2
-		if result := m.SetOvernightSOC(t.Context(), 85); result.Status != "failed" || time.Since(start) != 0 {
+		if result := m.SetOvernightSOC(t.Context(), 85, expiresAt); result.Status != "failed" || time.Since(start) != 0 {
 			t.Fatal("invalid requests must fail before handoff")
 		}
 
 		m.deviceID = 1
-		result := m.SetOvernightSOC(t.Context(), 85)
+		result := m.SetOvernightSOC(t.Context(), 85, expiresAt)
 		if result.Status != "failed" || time.Since(start) != 2*time.Second || len(m.socWrites) != 0 {
 			t.Fatal("unavailable monitor must time out without queuing a write")
 		}
@@ -51,17 +52,57 @@ func TestOvernightSOCGuards(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := map[uint16]uint16{255: 2300, 250: 700, 279: 1, 273: 75}
 			settings[tc.address] = tc.value
+			var reads int
+			// pollingClient panics on any write.
 			client := &pollingClient{read: func(address uint16) ([]byte, error) {
+				reads++
 				return binary.BigEndian.AppendUint16(nil, settings[address]), nil
 			}}
 
-			m := Monitor{deviceID: 1, client: client}
-			result, reset := m.applyOvernightSOC(t.Context(), 85)
+			sink := &mockMetricSink{}
+			m := Monitor{deviceID: 1, client: client, sink: sink}
+			start := time.Now()
+			result, reset := m.applyOvernightSOC(t.Context(), 85, start.Add(30*time.Second))
 			if reset || result.Status != tc.status || (result.Err == nil) != (tc.status == "applied") {
 				t.Fatalf("unexpected result: %+v", result)
 			}
+			if tc.status == "applied" {
+				if reads != 4 || len(sink.metrics) != 1 {
+					t.Fatalf("reads=%d metrics=%v", reads, sink.metrics)
+				}
+				sample := sink.metrics[0]
+				if sample.RegisterAddress.Int32 != 273 || sample.Value.Int32 != 85 || !sample.Time.Valid || sample.Time.Time.Before(start) {
+					t.Fatalf("unexpected preflight sample: %+v", sample)
+				}
+			} else if len(sink.metrics) != 0 {
+				t.Fatal("published a target after failed validation")
+			}
 		})
 	}
+}
+
+func TestOvernightSOCExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Preflight finishes at 15 ms. The RTU delay puts the earliest write at 20 ms.
+		for _, lifetime := range []time.Duration{12 * time.Millisecond, 18 * time.Millisecond} {
+			client := NewModbusClient("unused", 1).(*ModbusClientImpl)
+			client.client = modbus.NewClient2(client.handler, frameTransport(func(frame []byte) ([]byte, error) {
+				if frame[1] != 3 {
+					t.Fatalf("expired command sent %x", frame)
+				}
+				address := binary.BigEndian.Uint16(frame[2:])
+				word := map[uint16]uint16{255: 2300, 250: 700, 279: 1, 273: 75}[address]
+				data := binary.BigEndian.AppendUint16([]byte{2}, word)
+				return client.handler.Encode(&modbus.ProtocolDataUnit{FunctionCode: 3, Data: data})
+			}))
+
+			m := Monitor{deviceID: 1, client: client}
+			result, reset := m.applyOvernightSOC(t.Context(), 85, time.Now().Add(lifetime))
+			if reset || result.Status != "failed" || result.Err != errOvernightSOCExpired || result.PreviousSOC != 75 {
+				t.Fatalf("expiry at %v: %+v", lifetime, result)
+			}
+		}
+	})
 }
 
 func TestOvernightSOCWrite(t *testing.T) {
@@ -127,7 +168,8 @@ func TestOvernightSOCWrite(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				go m.watch(ctx)
-				result := m.SetOvernightSOC(ctx, 100)
+				// The deadline falls between FC16 at 20 ms and readback at 25 ms.
+				result := m.SetOvernightSOC(ctx, 100, time.Now().Add(22*time.Millisecond))
 				cancel()
 				synctest.Wait()
 

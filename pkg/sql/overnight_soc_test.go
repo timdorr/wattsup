@@ -23,6 +23,7 @@ func TestClaimOvernightSOCCommand(t *testing.T) {
 
 	// Shadow the real table without copying its notification trigger.
 	_, err = conn.Exec(ctx, `
+		SET search_path TO pg_temp;
 		CREATE TEMP TABLE overnight_soc_commands (LIKE public.overnight_soc_commands INCLUDING ALL);
 		INSERT INTO pg_temp.overnight_soc_commands (target_soc, created_at)
 		VALUES (80, now() - interval '30 seconds')`)

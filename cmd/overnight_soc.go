@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/timdorr/wattsup/pkg/monitor"
 	"github.com/timdorr/wattsup/pkg/sql"
@@ -40,7 +41,9 @@ func listenOvernightSOC(ctx context.Context, pool *pgxpool.Pool, master *monitor
 		}
 
 		// The pool commits the claim before the monitor touches the serial port.
-		command, err := queries.ClaimOvernightSOCCommand(ctx, id)
+		claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		command, err := queries.ClaimOvernightSOCCommand(claimCtx, id)
+		cancel()
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -49,7 +52,7 @@ func listenOvernightSOC(ctx context.Context, pool *pgxpool.Pool, master *monitor
 			continue
 		}
 
-		result := master.SetOvernightSOC(ctx, command.TargetSoc)
+		result := master.SetOvernightSOC(ctx, command.TargetSoc, command.ExpiresAt.Time)
 		params := sql.CompleteOvernightSOCCommandParams{
 			ID:          command.ID,
 			Status:      result.Status,

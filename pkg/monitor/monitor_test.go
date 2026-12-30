@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/timdorr/wattsup/pkg/config"
 	"github.com/timdorr/wattsup/pkg/sql"
@@ -36,7 +37,7 @@ func (m *mockModbusClient) ReadHoldingRegisters(address, quantity uint16) ([]byt
 	return m.readHoldingRegsValue, nil
 }
 
-func (m *mockModbusClient) WriteOvernightSOC(uint16) error {
+func (m *mockModbusClient) WriteOvernightSOC(uint16, time.Time) error {
 	panic("unexpected write")
 }
 

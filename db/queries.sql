@@ -14,7 +14,8 @@ WHERE command.id = $1
   AND NOT EXISTS (
     SELECT 1 FROM overnight_soc_commands AS newer WHERE newer.id > $1
   )
-RETURNING command.id, command.target_soc;
+RETURNING command.id, command.target_soc,
+  (command.created_at + interval '30 seconds')::timestamptz AS expires_at;
 
 -- name: CompleteOvernightSOCCommand :exec
 UPDATE overnight_soc_commands

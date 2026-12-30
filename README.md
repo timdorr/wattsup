@@ -126,6 +126,8 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 
 Inverter writes are **off by default**. Confirm that device ID 1 is the master and appears exactly once in `devices`. With `DATABASE_URL` set to the collector database, run `dbmate up` as the migration owner. Grant the permissions below, add `"allow_overnight_soc_writes": true` at the top level of `wattsup.json`, and restart the collector. Look for `Listening for overnight SOC commands` in the log.
 
+For the dashboard, configure `register_groups` to read addresses 250, 255, 273 and 279 on device ID 1 at an interval such as `1m`. Include 273 on each follower to verify propagation independently through scheduled telemetry.
+
 ### PostgreSQL permissions
 
 Use separate roles with database access and schema `USAGE`. Grant only the following privileges on `overnight_soc_commands` in addition to existing telemetry permissions.
@@ -150,13 +152,15 @@ FROM overnight_soc_commands
 ORDER BY id DESC LIMIT 10;
 ```
 
-An insert trigger sends only the row ID on `wattsup_overnight_soc`. The collector claims the newest `pending` command if it is less than 30 seconds old and commits `processing` before contacting the master. It checks the 23:00 to 07:00 schedule, charge permission and current target. If the target differs, it writes register 273 once and immediately reads it back, even after a write timeout.
+An insert trigger sends only the row ID on `wattsup_overnight_soc`. The collector claims only the newest command if it is still `pending` and less than 30 seconds old. It commits `processing` before checking the master's 23:00 to 07:00 schedule, charge permission and current target.
+
+The collector must start the write within 30 seconds of `created_at`. If a claimed command expires before transmission, the collector records `failed` without writing. Otherwise, it writes register 273 once if the target differs. After transmission, it reads back the target and records the result even if the deadline passes or the acknowledgement times out.
 
 - `applied` means the master confirmed the target, including when it was already set.
 - `failed` means the collector could not proceed or the master rejected the write.
 - `unverified` means the write may have succeeded. Check fresh telemetry before deciding whether to submit another request.
 
-The verified master readback goes through the normal telemetry buffer. Check the dashboard's overnight target or inspect the latest register 273 readings. Followers update on their usual settings polls.
+The collector buffers the master's fresh register 273 reading even when the target was already set. Check the dashboard's overnight target or inspect the latest register 273 readings.
 
 ```sql
 SELECT DISTINCT ON (device_id) device_id, time, value AS target_soc
@@ -165,7 +169,7 @@ WHERE register_address = 273 AND time > now() - interval '5 minutes'
 ORDER BY device_id, time DESC;
 ```
 
-Delivery is best effort. Missed, expired or superseded requests can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup. If the listener stops, telemetry continues. Restart the collector to resume listening.
+Delivery is best effort. Missed requests and those that expire or are superseded before the claim can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup. If the listener stops, telemetry continues. Restart the collector to resume listening.
 
 ## 🔧 Development
 

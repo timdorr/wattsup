@@ -20,18 +20,20 @@ WHERE command.id = $1
   AND NOT EXISTS (
     SELECT 1 FROM overnight_soc_commands AS newer WHERE newer.id > $1
   )
-RETURNING command.id, command.target_soc
+RETURNING command.id, command.target_soc,
+  (command.created_at + interval '30 seconds')::timestamptz AS expires_at
 `
 
 type ClaimOvernightSOCCommandRow struct {
 	ID        int64
 	TargetSoc int16
+	ExpiresAt pgtype.Timestamptz
 }
 
 func (q *Queries) ClaimOvernightSOCCommand(ctx context.Context, id int64) (ClaimOvernightSOCCommandRow, error) {
 	row := q.db.QueryRow(ctx, claimOvernightSOCCommand, id)
 	var i ClaimOvernightSOCCommandRow
-	err := row.Scan(&i.ID, &i.TargetSoc)
+	err := row.Scan(&i.ID, &i.TargetSoc, &i.ExpiresAt)
 	return i, err
 }
 
