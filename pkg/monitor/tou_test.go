@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -106,17 +107,19 @@ func TestTOUCharge(t *testing.T) {
 		name     string
 		before   uint16
 		value    int32
+		write    bool
 		readback uint16
 		writeErr error
 		readErr  error
 		status   string
 	}{
-		{"unchanged", 0x8043, 1, 0x8043, nil, nil, "applied"},
-		{"disable", 0x8043, 0, 0x8042, nil, nil, "applied"},
-		{"lost acknowledgement", 0x8042, 1, 0x8043, serial.ErrTimeout, nil, "applied"},
-		{"rejected", 0x8042, 1, 0x8042, rejected, nil, "failed"},
-		{"other bits changed", 0x8042, 1, 1, nil, nil, "unverified"},
-		{"lost readback", 0x8042, 1, 0, serial.ErrTimeout, io.ErrUnexpectedEOF, "unverified"},
+		{"unchanged", 0x8043, 1, false, 0x8043, nil, nil, "applied"},
+		{"Sell conflict", 0x8042, 1, false, 0, nil, nil, "failed"},
+		{"disable", 0x8043, 0, true, 0x8042, nil, nil, "applied"},
+		{"lost acknowledgement", 0x8040, 1, true, 0x8041, serial.ErrTimeout, nil, "applied"},
+		{"rejected", 0x8040, 1, true, 0x8040, rejected, nil, "failed"},
+		{"other bits changed", 0x8040, 1, true, 1, nil, nil, "unverified"},
+		{"lost readback", 0x8040, 1, true, 0, serial.ErrTimeout, io.ErrUnexpectedEOF, "unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -130,7 +133,7 @@ func TestTOUCharge(t *testing.T) {
 					last = time.Now()
 					calls = append(calls, frame[1])
 					if frame[1] == 16 {
-						want := []byte{1, 16, 0x01, 0x17, 0, 1, 2, 0x80, 0x42 | byte(tc.value)}
+						want := []byte{1, 16, 0x01, 0x17, 0, 1, 2, 0x80, byte(tc.before) ^ 1}
 						if !slices.Equal(frame[:len(frame)-2], want) {
 							t.Errorf("unexpected write: %x", frame)
 						}
@@ -166,15 +169,18 @@ func TestTOUCharge(t *testing.T) {
 				cancel()
 				synctest.Wait()
 
-				want := []byte{3, 16, 3}
-				if int32(tc.before&1) == tc.value {
-					want = []byte{3}
+				want := []byte{3}
+				if tc.write {
+					want = []byte{3, 16, 3}
 				}
 				if !slices.Equal(calls, want) || result.Status != tc.status || !result.PreviousValue.Valid ||
 					result.PreviousValue.Int32 != int32(tc.before&1) || (result.Err == nil) != (tc.status == "applied") {
 					t.Fatalf("calls=%v result=%+v", calls, result)
 				}
 				if tc.status != "applied" {
+					if !tc.write && !strings.Contains(result.Err.Error(), "Sell") {
+						t.Fatalf("missing Sell conflict: %v", result.Err)
+					}
 					if len(sink.metrics) != 0 {
 						t.Fatal("published an unconfirmed setting")
 					}

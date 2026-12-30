@@ -147,7 +147,9 @@ Each insert requests one integer value for one slot (1 through 6). The source de
 | `power` | 0 to 15,000 W in whole watts, without scaling for parallel units | 256 to 261 |
 | `charge` | 0 to disable or 1 to enable. Only bit 0 changes. | 274 to 279 |
 
-The collector reads all six starts before changing one. They must remain strictly increasing, with slot 6 wrapping to slot 1 the next day. Check that Sell is off before enabling Charge, as advised in the [Sol-Ark TOU application note](https://www.sol-ark.com/wp-content/uploads/prod-doc/TOU_Appnote_TB-00026_Rev3_27Aug2026.pdf). The collector preserves every other flag.
+The collector reads all six starts before changing one. They must remain strictly increasing, with slot 6 wrapping to slot 1 the next day.
+
+[Sol-Ark warns against enabling Charge and Sell in the same slot](https://www.sol-ark.com/wp-content/uploads/prod-doc/TOU_Appnote_TB-00026_Rev3_27Aug2026.pdf#page=2). Bit 1 (`0x0002`) tracked Sell in slot 2 and is unverified in the other slots. The collector conservatively blocks turning Charge on when that bit is set. Disabling Charge and unchanged requests remain allowed. The collector preserves all other bits and ignores global sell settings.
 
 The accepted power range follows the [community Sol-Ark 15K implementation](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/custom_components/solark15k/number.py). Its 100 W UI step does not establish a hardware restriction. The [register research](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/docs/tou-modbus-research.md) and that implementation inform these mappings. Only slot 6 SOC has been write-tested on our hardware.
 

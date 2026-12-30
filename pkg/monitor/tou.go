@@ -147,6 +147,11 @@ func (m *Monitor) applyTOU(ctx context.Context, request touRequest) (TOUResult, 
 		}
 	case "charge":
 		result.PreviousValue.Int32 &= 1
+		// Bit 1 tracked Sell in slot 2. Treat it conservatively in every slot.
+		if request.value == 1 && result.PreviousValue.Int32 == 0 && observed.Value.Int32&0x0002 != 0 {
+			result.Err = errors.New("cannot enable Charge: slot flag bit 1 indicates a possible Sell conflict")
+			return result, false
+		}
 		want = (observed.Value.Int32 &^ 1) | request.value
 	case "soc":
 		if observed.Value.Int32 < 20 || observed.Value.Int32 > 100 {
