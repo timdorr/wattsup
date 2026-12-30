@@ -36,6 +36,10 @@ func (m *mockModbusClient) ReadHoldingRegisters(address, quantity uint16) ([]byt
 	return m.readHoldingRegsValue, nil
 }
 
+func (m *mockModbusClient) WriteOvernightSOC(uint16) error {
+	panic("unexpected write")
+}
+
 // Mock MetricSink
 type mockMetricSink struct {
 	appendErr error

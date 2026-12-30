@@ -12,7 +12,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 
 - **Multi-Device Monitoring**: Simultaneously monitor multiple Sol-Ark inverters.
 - **Real-time Data Collection**: The collector reads power and SOC from each inverter, then waits one second per port before the next sweep. Optional `register_groups` collect settings on their own schedules.
-- **Robust Communication**: Modbus RTU over USB with automatic retry and error handling, decoupled from database connectivity.
+- **Robust Communication**: Modbus RTU over USB with automatic read retries and error handling, decoupled from database connectivity.
 - **Memory-First Buffer & Async Sync**: Keeps normal telemetry entirely in memory (zero disk writes in steady state) and spills to a pure-Go embedded SQLite (WAL mode) queue only if an extended outage exceeds `max_memory_rows` or on graceful shutdown with unsynced rows, protecting against WiFi blips and remote DB restarts while avoiding flash wear.
 - **Time-Series Database**: Optimized TimescaleDB storage with hourly continuous aggregates (`metrics_hourly`), automatic aggregate refresh after >90-minute backfills, and 7-day native compression (~96% disk reduction) for indefinite retention.
 - **Production Ready**: Systemd service integration (waiting on networking and Tailscale), coordinated graceful shutdown with final buffer flush, and structured logging.
@@ -122,6 +122,51 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     ./wattsup
     ```
 
+## Overnight battery SOC target
+
+Inverter writes are **off by default**. Confirm that device ID 1 is the master and appears exactly once in `devices`. With `DATABASE_URL` set to the collector database, run `dbmate up` as the migration owner. Grant the permissions below, add `"allow_overnight_soc_writes": true` at the top level of `wattsup.json`, and restart the collector. Look for `Listening for overnight SOC commands` in the log.
+
+### PostgreSQL permissions
+
+Use separate roles with database access and schema `USAGE`. Grant only the following privileges on `overnight_soc_commands` in addition to existing telemetry permissions.
+
+| Role | Privileges |
+|---|---|
+| Trusted publisher | `INSERT (target_soc, source)` and [`SELECT (id)` for `RETURNING`](https://www.postgresql.org/docs/17/sql-insert.html) |
+| Collector | `SELECT (id, created_at, status, target_soc)` and `UPDATE (previous_soc, status, completed_at, error)` |
+| History reader | `SELECT` |
+
+Keep the public dashboard and widget API read-only. Do not give them or `PUBLIC` command-writing privileges.
+
+### Request and verify a change
+
+Submit a whole percentage from 20 through 100 at any time. The source defaults to `manual`. An automated publisher can include `source` in the same insert with the value `'prediction'`.
+
+```sql
+INSERT INTO overnight_soc_commands (target_soc) VALUES (85) RETURNING id;
+
+SELECT id, created_at, source, target_soc, previous_soc, status, completed_at, error
+FROM overnight_soc_commands
+ORDER BY id DESC LIMIT 10;
+```
+
+An insert trigger sends only the row ID on `wattsup_overnight_soc`. The collector claims the newest `pending` command if it is less than 30 seconds old and commits `processing` before contacting the master. It checks the 23:00 to 07:00 schedule, charge permission and current target. If the target differs, it writes register 273 once and immediately reads it back, even after a write timeout.
+
+- `applied` means the master confirmed the target, including when it was already set.
+- `failed` means the collector could not proceed or the master rejected the write.
+- `unverified` means the write may have succeeded. Check fresh telemetry before deciding whether to submit another request.
+
+The verified master readback goes through the normal telemetry buffer. Check the dashboard's overnight target or inspect the latest register 273 readings. Followers update on their usual settings polls.
+
+```sql
+SELECT DISTINCT ON (device_id) device_id, time, value AS target_soc
+FROM metrics
+WHERE register_address = 273 AND time > now() - interval '5 minutes'
+ORDER BY device_id, time DESC;
+```
+
+Delivery is best effort. Missed, expired or superseded requests can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup. If the listener stops, telemetry continues. Restart the collector to resume listening.
+
 ## 🔧 Development
 
 ### Running Tests
@@ -130,6 +175,8 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 # Run all tests
 go test -v ./...
 ```
+
+Set `WATTSUP_TEST_DATABASE_URL` to a migrated test database to include the command claim test. It uses a temporary table without the notification trigger.
 
 ### Project Structure
 

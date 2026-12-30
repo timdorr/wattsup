@@ -58,20 +58,35 @@ var rootCmd = &cobra.Command{
 		}()
 
 		var monitorsWG sync.WaitGroup
+		var master *monitor.Monitor
+		var masterCount int
 		for _, device := range cfg.Devices {
 			log.WithField("device", device).Infof("Starting monitor for device: %s", device.Name)
 
 			client := monitor.NewModbusClient(device.File, device.ID)
 			m, err := monitor.NewMonitor(device.Name, device.ID, cfg.Registers, client, store, cfg.RegisterGroups...)
+			if device.ID == 1 {
+				masterCount++
+				master = m
+			}
 			if err != nil {
 				log.WithError(err).WithField("device", device.Name).Error("Failed to create monitor")
 				continue
 			}
-			monitorsWG.Add(1)
-			go func(mon *monitor.Monitor) {
-				defer monitorsWG.Done()
-				_ = mon.Start(ctx)
-			}(m)
+
+			monitorsWG.Go(func() { _ = m.Start(ctx) })
+		}
+
+		if cfg.AllowOvernightSOCWrites {
+			if masterCount != 1 || master == nil {
+				log.Error("Overnight SOC writes disabled: expected exactly one master monitor with device ID 1")
+			} else {
+				monitorsWG.Go(func() {
+					if err := listenOvernightSOC(ctx, pool, master); err != nil && ctx.Err() == nil {
+						log.WithError(err).Error("Overnight SOC listener stopped, writes disabled until restart")
+					}
+				})
+			}
 		}
 
 		<-ctx.Done()

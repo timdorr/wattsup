@@ -6,8 +6,57 @@
 package sql
 
 import (
+	"context"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimOvernightSOCCommand = `-- name: ClaimOvernightSOCCommand :one
+UPDATE overnight_soc_commands AS command
+SET status = 'processing'
+WHERE command.id = $1
+  AND status = 'pending'
+  AND created_at > now() - interval '30 seconds'
+  AND NOT EXISTS (
+    SELECT 1 FROM overnight_soc_commands AS newer WHERE newer.id > $1
+  )
+RETURNING command.id, command.target_soc
+`
+
+type ClaimOvernightSOCCommandRow struct {
+	ID        int64
+	TargetSoc int16
+}
+
+func (q *Queries) ClaimOvernightSOCCommand(ctx context.Context, id int64) (ClaimOvernightSOCCommandRow, error) {
+	row := q.db.QueryRow(ctx, claimOvernightSOCCommand, id)
+	var i ClaimOvernightSOCCommandRow
+	err := row.Scan(&i.ID, &i.TargetSoc)
+	return i, err
+}
+
+const completeOvernightSOCCommand = `-- name: CompleteOvernightSOCCommand :exec
+UPDATE overnight_soc_commands
+SET previous_soc = $2, status = $3, completed_at = now(), error = $4
+WHERE id = $1 AND status = 'processing'
+`
+
+type CompleteOvernightSOCCommandParams struct {
+	ID          int64
+	PreviousSoc pgtype.Int2
+	Status      string
+	Error       pgtype.Text
+}
+
+func (q *Queries) CompleteOvernightSOCCommand(ctx context.Context, arg CompleteOvernightSOCCommandParams) error {
+	_, err := q.db.Exec(ctx, completeOvernightSOCCommand,
+		arg.ID,
+		arg.PreviousSoc,
+		arg.Status,
+		arg.Error,
+	)
+	return err
+}
 
 type CreateMetricsParams struct {
 	Time            pgtype.Timestamptz

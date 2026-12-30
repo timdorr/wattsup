@@ -14,3 +14,14 @@ type Metric struct {
 	RegisterAddress pgtype.Int4
 	Value           pgtype.Int4
 }
+
+type OvernightSocCommand struct {
+	ID          int64
+	CreatedAt   pgtype.Timestamptz
+	Source      string
+	TargetSoc   int16
+	PreviousSoc pgtype.Int2
+	Status      string
+	CompletedAt pgtype.Timestamptz
+	Error       pgtype.Text
+}

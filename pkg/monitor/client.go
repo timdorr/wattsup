@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"encoding/binary"
 	"errors"
 	"time"
 
@@ -10,10 +11,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// RTU needs 3.5 silent characters between frames at 9600 baud.
+const frameDelay = 5 * time.Millisecond
+
 type ModbusClientImpl struct {
-	handler  *modbus.RTUClientHandler
-	client   modbus.Client
-	nextRead time.Time
+	handler     *modbus.RTUClientHandler
+	client      modbus.Client
+	nextRequest time.Time
 }
 
 func NewModbusClient(portFileName string, id int) ModbusClient {
@@ -44,14 +48,24 @@ func (m *ModbusClientImpl) Close() error {
 }
 
 func (m *ModbusClientImpl) ReadHoldingRegisters(address, quantity uint16) ([]byte, error) {
-	// RTU needs 3.5 silent characters between frames at 9600 baud.
-	time.Sleep(time.Until(m.nextRead))
+	time.Sleep(time.Until(m.nextRequest))
 	data, err := m.client.ReadHoldingRegisters(address, quantity)
 	if errors.Is(err, serial.ErrTimeout) {
 		data, err = m.retry(address, quantity)
 	}
-	m.nextRead = time.Now().Add(5 * time.Millisecond)
+	m.nextRequest = time.Now().Add(frameDelay)
 	return data, err
+}
+
+func (m *ModbusClientImpl) WriteOvernightSOC(target uint16) error {
+	if m.handler.SlaveId != 1 || target < 20 || target > 100 {
+		return errors.New("invalid master or overnight SOC target")
+	}
+
+	time.Sleep(time.Until(m.nextRequest))
+	_, err := m.client.WriteMultipleRegisters(overnightSOCRegister, 1, binary.BigEndian.AppendUint16(nil, target))
+	m.nextRequest = time.Now().Add(frameDelay)
+	return err
 }
 
 func (m *ModbusClientImpl) retry(address, quantity uint16) ([]byte, error) {

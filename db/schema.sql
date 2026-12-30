@@ -29,6 +29,20 @@ CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;
 COMMENT ON EXTENSION timescaledb IS 'Enables scalable inserts and complex queries for time-series data (Community Edition)';
 
 
+--
+-- Name: notify_overnight_soc(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.notify_overnight_soc() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  PERFORM pg_notify('wattsup_overnight_soc', NEW.id::text);
+  RETURN NEW;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -222,6 +236,39 @@ CREATE VIEW public.metrics_hourly AS
 
 
 --
+-- Name: overnight_soc_commands; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.overnight_soc_commands (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    target_soc smallint NOT NULL,
+    previous_soc smallint,
+    status text DEFAULT 'pending'::text NOT NULL,
+    completed_at timestamp with time zone,
+    error text,
+    CONSTRAINT overnight_soc_commands_previous_soc_check CHECK (((previous_soc >= 20) AND (previous_soc <= 100))),
+    CONSTRAINT overnight_soc_commands_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'applied'::text, 'failed'::text, 'unverified'::text]))),
+    CONSTRAINT overnight_soc_commands_target_soc_check CHECK (((target_soc >= 20) AND (target_soc <= 100)))
+);
+
+
+--
+-- Name: overnight_soc_commands_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.overnight_soc_commands ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.overnight_soc_commands_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -256,6 +303,14 @@ UNION ALL
   WHERE (inverter_power.bucket >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(4)), '-infinity'::timestamp with time zone))
   GROUP BY (public.time_bucket('00:00:05'::interval, inverter_power.bucket))
  HAVING (count(((((inverter_power.solar + inverter_power.home) + inverter_power.battery) + inverter_power.grid) + (inverter_power.soc)::double precision)) = 4);
+
+
+--
+-- Name: overnight_soc_commands overnight_soc_commands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.overnight_soc_commands
+    ADD CONSTRAINT overnight_soc_commands_pkey PRIMARY KEY (id);
 
 
 --
@@ -316,6 +371,13 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 
 
 --
+-- Name: overnight_soc_commands notify_overnight_soc; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notify_overnight_soc AFTER INSERT ON public.overnight_soc_commands FOR EACH ROW EXECUTE FUNCTION public.notify_overnight_soc();
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -334,4 +396,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20250622210447'),
     ('20250826214729'),
     ('20261206164500'),
-    ('20261228170000');
+    ('20261228170000'),
+    ('20261230043200');
