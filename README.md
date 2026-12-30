@@ -12,7 +12,7 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
 
 - **Multi-Device Monitoring**: Simultaneously monitor multiple Sol-Ark inverters.
 - **Real-time Data Collection**: The collector reads power and SOC from each inverter, then waits one second per port before the next sweep. Optional `register_groups` collect settings on their own schedules.
-- **Robust Communication**: Modbus RTU over USB with automatic retry and error handling, decoupled from database connectivity.
+- **Robust Communication**: Modbus RTU over USB with automatic read retries and error handling, decoupled from database connectivity.
 - **Memory-First Buffer & Async Sync**: Keeps normal telemetry entirely in memory (zero disk writes in steady state) and spills to a pure-Go embedded SQLite (WAL mode) queue only if an extended outage exceeds `max_memory_rows` or on graceful shutdown with unsynced rows, protecting against WiFi blips and remote DB restarts while avoiding flash wear.
 - **Time-Series Database**: Optimized TimescaleDB storage with hourly continuous aggregates (`metrics_hourly`), automatic aggregate refresh after >90-minute backfills, and 7-day native compression (~96% disk reduction) for indefinite retention.
 - **Production Ready**: Systemd service integration (waiting on networking and Tailscale), coordinated graceful shutdown with final buffer flush, and structured logging.
@@ -121,6 +121,66 @@ WattsUp is a high-performance Go application designed to monitor Sol-Ark 15 sola
     ```bash
     ./wattsup
     ```
+
+## Time of Use (TOU) commands
+
+Run `dbmate up` with `DATABASE_URL` set to the collector's database. Confirm device ID 1 is the master. On startup the collector automatically listens for commands when there is exactly one ID 1 monitor. A missing or duplicate master or a listener failure leaves telemetry running. Restart the collector to resume listening after a failure.
+
+### PostgreSQL permissions
+
+**Only trusted publishers should be able to insert commands.** Use separate roles with database access and schema `USAGE`. Check inherited and default grants. Keep `PUBLIC`, the public dashboard and the widget API free of command-writing privileges.
+
+| Role | Privileges on `tou_commands` |
+|---|---|
+| Trusted publisher | `INSERT (slot, setting, value, source)` and `SELECT (id)` for `RETURNING` |
+| Collector | `SELECT (id, created_at, slot, setting, value, status)` and `UPDATE (previous_value, status, completed_at, error)` |
+| History reader | `SELECT` |
+
+### Change one setting
+
+Each insert requests one integer value for one slot (1 through 6). The source defaults to `manual`.
+
+| Setting | Value | Registers for slots 1 through 6 |
+|---|---|---|
+| `soc` | 20 to 100 percent, independent of charge permission | 268 to 273 |
+| `start_time` | Decimal HHMM from 0 to 2359. Use 0 for midnight and 700 for 07:00. | 250 to 255 |
+| `power` | 0 to 15,000 W in whole watts, without scaling for parallel units | 256 to 261 |
+| `charge` | 0 to disable or 1 to enable. Only bit 0 changes. | 274 to 279 |
+
+The collector reads all six starts before changing one. They must remain strictly increasing, with slot 6 wrapping to slot 1 the next day.
+
+[Sol-Ark warns against enabling Charge and Sell in the same slot](https://www.sol-ark.com/wp-content/uploads/prod-doc/TOU_Appnote_TB-00026_Rev3_27Aug2026.pdf#page=2). Bit 1 (`0x0002`) tracked Sell in slot 2 and is unverified in the other slots. The collector conservatively blocks turning Charge on when that bit is set. Disabling Charge and unchanged requests remain allowed. The collector preserves all other bits and ignores global sell settings.
+
+The accepted power range follows the [community Sol-Ark 15K implementation](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/custom_components/solark15k/number.py). Its 100 W UI step does not establish a hardware restriction. The [register research](https://github.com/mikeenea/solark15k-homeassistant-community/blob/main/docs/tou-modbus-research.md) and that implementation inform these mappings. Only slot 6 SOC has been write-tested on our hardware.
+
+```sql
+INSERT INTO tou_commands (slot, setting, value) VALUES (6, 'soc', 85) RETURNING id;
+
+SELECT id, created_at, source, slot, setting, value, previous_value, status, completed_at, error
+FROM tou_commands
+ORDER BY id DESC LIMIT 10;
+```
+
+An insert trigger sends only the row ID on `wattsup_tou`. The collector claims a `pending` command only if no newer row exists for the same slot and setting. It commits `processing` before reading the master. The write must start within 30 seconds of `created_at`. If a claimed command expires first, it fails without writing. After a single FC16, the collector reads the register back even after a timeout or expiry.
+
+- `applied` means a fresh master read confirmed the setting, including when it already matched.
+- `failed` means the collector could not proceed or the master rejected the write.
+- `unverified` means the write may have succeeded. Check fresh telemetry before submitting another request.
+
+Delivery is best effort. Missed, superseded or expired requests can stay `pending`. An interruption or result storage failure can leave a row `processing`. The collector never polls for commands, retries writes or replays requests on startup.
+
+### Verify through telemetry
+
+Configure `register_groups` to poll addresses 250 through 261 and 268 through 279 with `encoding` set to `uint16`, for example every `1m` on all devices. The existing dashboard uses ID 1 registers 250, 255, 273 and 279 for its overnight view. Use `metrics` to inspect any slot and check follower propagation on the normal polling schedule.
+
+Confirmed master readings enter the normal telemetry buffer immediately, including unchanged settings. For `charge`, history records logical 0 or 1 while telemetry stores the full flags word. For example, inspect slot 6 with the following query.
+
+```sql
+SELECT DISTINCT ON (device_id, register_address) device_id, register_address, time, value
+FROM metrics
+WHERE register_address IN (255, 261, 273, 279) AND time > now() - interval '5 minutes'
+ORDER BY device_id, register_address, time DESC;
+```
 
 ## 🔧 Development
 

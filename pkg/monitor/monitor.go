@@ -15,6 +15,7 @@ type ModbusClient interface {
 	Connect() error
 	Close() error
 	ReadHoldingRegisters(address, quantity uint16) (results []byte, err error)
+	writeTOU(address, value uint16, expiresAt time.Time) error
 }
 
 type MetricSink interface {
@@ -28,6 +29,7 @@ type Monitor struct {
 	optional   []registerBlock
 	client     ModbusClient
 	sink       MetricSink
+	touWrites  chan touRequest
 }
 
 func NewMonitor(deviceName string, id int, registers []config.Register, client ModbusClient,
@@ -42,6 +44,7 @@ func NewMonitor(deviceName string, id int, registers []config.Register, client M
 		optional:   registerBlocks(id, groups),
 		client:     client,
 		sink:       sink,
+		touWrites:  make(chan touRequest),
 	}, nil
 }
 
@@ -92,10 +95,23 @@ func (m *Monitor) watch(ctx context.Context) error {
 
 	reconnect := false
 	for {
+		requests := m.touWrites
+		if reconnect {
+			requests = nil
+		}
+
 		select {
 		case <-ctx.Done():
 			log.WithField("device", m.deviceName).Info("Stopping monitor...")
 			return nil
+		case request := <-requests:
+			result, resetPort := m.applyTOU(ctx, request)
+			request.result <- result
+			if resetPort {
+				_ = m.client.Close()
+				reconnect = true
+			}
+			continue
 		case <-tick.C:
 		}
 

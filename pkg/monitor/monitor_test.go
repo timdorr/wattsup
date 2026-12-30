@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/timdorr/wattsup/pkg/config"
 	"github.com/timdorr/wattsup/pkg/sql"
@@ -34,6 +35,10 @@ func (m *mockModbusClient) ReadHoldingRegisters(address, quantity uint16) ([]byt
 		return nil, m.readHoldingRegsErr
 	}
 	return m.readHoldingRegsValue, nil
+}
+
+func (m *mockModbusClient) writeTOU(uint16, uint16, time.Time) error {
+	panic("unexpected write")
 }
 
 // Mock MetricSink

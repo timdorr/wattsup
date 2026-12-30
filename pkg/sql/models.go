@@ -14,3 +14,16 @@ type Metric struct {
 	RegisterAddress pgtype.Int4
 	Value           pgtype.Int4
 }
+
+type TouCommand struct {
+	ID            int64
+	CreatedAt     pgtype.Timestamptz
+	Source        string
+	Slot          int16
+	Setting       string
+	Value         int32
+	PreviousValue pgtype.Int4
+	Status        string
+	CompletedAt   pgtype.Timestamptz
+	Error         pgtype.Text
+}

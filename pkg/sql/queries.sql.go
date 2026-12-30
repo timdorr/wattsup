@@ -6,8 +6,69 @@
 package sql
 
 import (
+	"context"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimTOUCommand = `-- name: ClaimTOUCommand :one
+UPDATE tou_commands AS command
+SET status = 'processing'
+WHERE command.id = $1
+  AND status = 'pending'
+  AND created_at > now() - interval '30 seconds'
+  AND NOT EXISTS (
+    SELECT 1 FROM tou_commands AS newer
+    WHERE newer.slot = command.slot AND newer.setting = command.setting
+      AND newer.id > command.id
+  )
+RETURNING command.id, command.slot, command.setting, command.value,
+  (command.created_at + interval '30 seconds')::timestamptz AS expires_at
+`
+
+type ClaimTOUCommandRow struct {
+	ID        int64
+	Slot      int16
+	Setting   string
+	Value     int32
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) ClaimTOUCommand(ctx context.Context, id int64) (ClaimTOUCommandRow, error) {
+	row := q.db.QueryRow(ctx, claimTOUCommand, id)
+	var i ClaimTOUCommandRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slot,
+		&i.Setting,
+		&i.Value,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const completeTOUCommand = `-- name: CompleteTOUCommand :exec
+UPDATE tou_commands
+SET previous_value = $2, status = $3, completed_at = now(), error = $4
+WHERE id = $1 AND status = 'processing'
+`
+
+type CompleteTOUCommandParams struct {
+	ID            int64
+	PreviousValue pgtype.Int4
+	Status        string
+	Error         pgtype.Text
+}
+
+func (q *Queries) CompleteTOUCommand(ctx context.Context, arg CompleteTOUCommandParams) error {
+	_, err := q.db.Exec(ctx, completeTOUCommand,
+		arg.ID,
+		arg.PreviousValue,
+		arg.Status,
+		arg.Error,
+	)
+	return err
+}
 
 type CreateMetricsParams struct {
 	Time            pgtype.Timestamptz

@@ -2,15 +2,21 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/timdorr/wattsup/pkg/buffer"
 	"github.com/timdorr/wattsup/pkg/config"
 	"github.com/timdorr/wattsup/pkg/monitor"
+	"github.com/timdorr/wattsup/pkg/sql"
 
 	"github.com/apex/log"
 	"github.com/apex/log/handlers/text"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -58,6 +64,8 @@ var rootCmd = &cobra.Command{
 		}()
 
 		var monitorsWG sync.WaitGroup
+		var master *monitor.Monitor
+		var masterCount int
 		for _, device := range cfg.Devices {
 			log.WithField("device", device).Infof("Starting monitor for device: %s", device.Name)
 
@@ -67,11 +75,22 @@ var rootCmd = &cobra.Command{
 				log.WithError(err).WithField("device", device.Name).Error("Failed to create monitor")
 				continue
 			}
-			monitorsWG.Add(1)
-			go func(mon *monitor.Monitor) {
-				defer monitorsWG.Done()
-				_ = mon.Start(ctx)
-			}(m)
+
+			if device.ID == 1 {
+				masterCount++
+				master = m
+			}
+			monitorsWG.Go(func() { _ = m.Start(ctx) })
+		}
+
+		if masterCount == 1 {
+			monitorsWG.Go(func() {
+				if err := listenTOU(ctx, pool, master); err != nil && ctx.Err() == nil {
+					log.WithError(err).Error("TOU listener stopped, writes disabled until restart")
+				}
+			})
+		} else {
+			log.Error("TOU writes disabled: expected exactly one monitor with device ID 1")
 		}
 
 		<-ctx.Done()
@@ -83,6 +102,62 @@ var rootCmd = &cobra.Command{
 		}
 		log.Info("⚡⚡⚡ WattsUp stopped ⚡⚡⚡")
 	},
+}
+
+func listenTOU(ctx context.Context, pool *pgxpool.Pool, master *monitor.Monitor) error {
+	const channel = "wattsup_tou"
+
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+
+	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+		return err
+	}
+	log.Info("Listening for TOU commands")
+
+	queries := sql.New(pool)
+	for {
+		notification, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		id, err := strconv.ParseInt(notification.Payload, 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+
+		// The pool commits the claim before the monitor touches the serial port.
+		claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		command, err := queries.ClaimTOUCommand(claimCtx, id)
+		cancel()
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			log.WithError(err).WithField("id", id).Error("Failed to claim TOU command")
+			continue
+		}
+
+		result := master.SetTOU(ctx, command.Slot, command.Setting, command.Value, command.ExpiresAt.Time)
+		params := sql.CompleteTOUCommandParams{
+			ID:            command.ID,
+			Status:        result.Status,
+			PreviousValue: result.PreviousValue,
+		}
+		if result.Err != nil {
+			params.Error = pgtype.Text{String: result.Err.Error(), Valid: true}
+		}
+
+		resultCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err = queries.CompleteTOUCommand(resultCtx, params)
+		cancel()
+		if err != nil {
+			log.WithError(err).WithField("id", id).WithField("status", result.Status).Error("Failed to record TOU result")
+		}
+	}
 }
 
 func Execute() {
