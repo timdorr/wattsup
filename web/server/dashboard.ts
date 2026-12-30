@@ -46,9 +46,9 @@ async function silence(): Promise<never> {
 function cached<Key, Value>(ttl: number, load: (key: Key) => Promise<Value>) {
   const entries = new Map<Key, { value: Promise<Value>; expires: number }>()
 
-  return (key: Key) => {
+  return (key: Key, refresh = false) => {
     const known = entries.get(key)
-    if (known && Date.now() < known.expires) return known.value
+    if (!refresh && known && Date.now() < known.expires) return known.value
 
     // Share the pending query and start the TTL when it succeeds.
     const entry = { value: Promise.race([load(key), silence()]), expires: Infinity }
@@ -69,7 +69,7 @@ function pointsSince(range: RangeKey, age: number) {
 export const latest = cached<void, db.Latest>(1000, db.latest)
 export const outages = cached<void, db.Outage[]>(5000, db.outages)
 const today = cached<void, db.TodaySlot[]>(5000, db.today)
-const schedule = cached<void, db.Schedule>(10_000, db.schedule)
+export const schedule = cached<void, db.Schedule>(10_000, db.schedule)
 const frames = cached(1000, (range: RangeKey) =>
   db.points(5000, Date.now() - ranges[range].windowMs),
 )

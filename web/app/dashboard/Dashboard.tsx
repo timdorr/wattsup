@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 
+import type { SetTarget } from '../../routes/dashboard'
 import type { Chart, Live } from '../../server/dashboard'
 import type { ChartProps } from '../charts/Plot'
 import { mergePoints } from '../charts/points'
@@ -19,6 +20,7 @@ import './theme.css'
 const unavailable = { state: 'unavailable' } as const
 
 interface Props {
+  setTarget?: SetTarget | undefined
   live?: Live
   chart?: Chart
   range: RangeKey
@@ -46,6 +48,7 @@ function Plots(props: PlotsProps) {
     <>
       <BatteryLevel
         plot={plot}
+        setTarget={props.setTarget}
         soc={latest?.soc}
         schedule={currentSchedule(schedule, now)}
         prediction={current ? prediction : unavailable}

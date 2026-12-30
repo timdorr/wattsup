@@ -1,3 +1,4 @@
+import type { SetTarget } from '../../routes/dashboard'
 import type { Chart, Live } from '../../server/dashboard'
 import { LevelPlot, type ChartProps } from '../charts/Plot'
 import { Sparkline } from '../charts/Sparkline'
@@ -11,13 +12,22 @@ import { OvernightTarget } from './OvernightTarget'
 import { Prediction } from './Prediction'
 
 interface LevelProps extends Pick<Live, 'schedule' | 'prediction'> {
+  setTarget?: SetTarget | undefined
   soc: Live['latest']['soc']
   plot: ChartProps
   range: RangeKey
   now: number
 }
 
-export function BatteryLevel({ soc, schedule, prediction, plot, range, now }: LevelProps) {
+export function BatteryLevel({
+  setTarget,
+  soc,
+  schedule,
+  prediction,
+  plot,
+  range,
+  now,
+}: LevelProps) {
   const fresh = isFresh(soc, now)
 
   return (
@@ -44,7 +54,7 @@ export function BatteryLevel({ soc, schedule, prediction, plot, range, now }: Le
           {soc ? `${Math.round(soc.value)}%` : 'N/A'}
         </span>
 
-        <OvernightTarget schedule={schedule} />
+        <OvernightTarget schedule={schedule} setTarget={setTarget} />
 
         <div className="ml-auto flex items-center narrow:w-full">
           <Prediction
