@@ -19,17 +19,9 @@ const commands = url
 
 export function canEditTarget(request: Request) {
   const { headers } = request
-  const key = process.env.WATTSUP_PROXY_KEY
-  const origin = process.env.WATTSUP_ORIGIN
+  if (!commands || headers.has('Tailscale-Funnel-Request')) return false
 
-  // Only the loopback proxy may attest that these headers came through Serve.
-  if (!commands || !key || key.length < 32) return false
-  if (!['127.0.0.1', '::1'].includes(process.env.HOST || '127.0.0.1')) return false
-  if (headers.get('X-WattsUp-Proxy-Key') !== key || headers.has('Tailscale-Funnel-Request')) {
-    return false
-  }
-  if (origin !== 'https://' + new URL(request.url).host) return false
-
+  // The upstream must strip client-supplied capabilities before forwarding.
   try {
     const caps = JSON.parse(headers.get('Tailscale-App-Capabilities') ?? '{}')
     const grants = caps?.['timdorr.com/cap/wattsup']
@@ -55,7 +47,7 @@ export async function setTarget(
     request.method !== 'POST' ||
     !commands ||
     !canEditTarget(request) ||
-    request.headers.get('Origin') !== process.env.WATTSUP_ORIGIN
+    request.headers.get('Origin') !== `https://${new URL(request.url).host}`
   ) {
     return new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } })
   }
