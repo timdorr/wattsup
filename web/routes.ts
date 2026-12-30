@@ -8,5 +8,7 @@ export const routes = defineRoutes([
     route('live', './routes/live.api.ts'),
     route('chart', './routes/chart.api.ts'),
   ]),
+  route('wattsup/predictions', './routes/predictions.tsx'),
+  route('wattsup/predictions/data', './routes/predictions.api.ts'),
   route('wattsup/', './routes/redirect.api.ts'),
 ])

@@ -33,6 +33,24 @@ declare module './routes/live.api.ts' {
   }
 }
 
+declare module './routes/predictions.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
+declare module './routes/predictions.tsx' {
+  namespace Route {
+    type Module = typeof import('./routes/predictions.tsx')
+    type Actions = W.RouteActions<Module>
+
+    export type { LoaderArgs, ActionArgs, Middleware, MiddlewareArgs, PendingProps, ErrorBoundaryProps }
+    export type Props<_Source = never> = W.RouteProps<Module>
+    export type SelectArgs<_Source = never> = W.RouteSelectArgs<Module>
+    export type Action<Name extends keyof Actions> = Actions[Name]
+  }
+}
+
 declare module './routes/redirect.api.ts' {
   namespace Route {
     export type { LoaderArgs, Middleware, MiddlewareArgs }

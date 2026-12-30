@@ -236,6 +236,20 @@ CREATE VIEW public.metrics_hourly AS
 
 
 --
+-- Name: predictions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.predictions (
+    delivery date NOT NULL,
+    kind text NOT NULL,
+    source text NOT NULL,
+    recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    data jsonb NOT NULL,
+    CONSTRAINT predictions_kind_check CHECK ((kind = ANY (ARRAY['site'::text, 'preview'::text, 'start'::text, 'run'::text, 'failure'::text, 'snapshot'::text, 'forecast'::text, 'history'::text, 'evaluation'::text])))
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -308,6 +322,14 @@ ALTER TABLE public.tou_commands ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
 
 
 --
+-- Name: predictions predictions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.predictions
+    ADD CONSTRAINT predictions_pkey PRIMARY KEY (delivery, kind, source);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -359,6 +381,13 @@ CREATE INDEX _materialized_hypertable_4_bucket_idx ON _timescaledb_internal._mat
 
 
 --
+-- Name: predictions_one_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX predictions_one_site ON public.predictions USING btree (kind) WHERE (kind = 'site'::text);
+
+
+--
 -- Name: metrics_register_address_time_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -399,4 +428,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20250826214729'),
     ('20261206164500'),
     ('20261228170000'),
-    ('20261230043200');
+    ('20261230043200'),
+    ('20261230170000');
