@@ -1,25 +1,35 @@
 import { useEffect, useState } from 'react'
 
-import { response, useNavigate, useNavigation } from '@reduxjs/waypoint'
+import { action, response, useNavigate, useNavigation } from '@reduxjs/waypoint'
 
 import { dashboardApi, useLiveQuery } from '../app/api'
 import { Dashboard } from '../app/dashboard/Dashboard'
 import favicon from '../app/favicon.ico'
 import { defaultRange, parseRange, tailMs, type RangeKey } from '../app/ranges'
 import { weatherUrl } from '../server/dashboard'
+import { canEditTarget, setTarget } from '../server/target'
 import type { AppStore } from '../store'
 
 const queries = dashboardApi.endpoints
 
-export async function loader({ search, store }: Route.LoaderArgs<AppStore>) {
+export async function loader({ request, search, store }: Route.LoaderArgs<AppStore>) {
   const range = parseRange(search.range)
   await Promise.all([
     store.dispatch(queries.live.initiate(range)),
     store.dispatch(queries.chart.initiate(range)),
   ])
 
-  return response({ range, weatherUrl }, { headers: { 'Cache-Control': 'no-store' } })
+  return response(
+    { range, weatherUrl, editable: canEditTarget(request) },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  )
 }
+
+export const actions = {
+  setTarget: action({ handler: setTarget }),
+}
+
+export type SetTarget = Route.Action<'setTarget'>
 
 // Use elapsed time to age the server's readings between successful polls.
 function useElapsed(since = 0) {
@@ -33,7 +43,7 @@ function useElapsed(since = 0) {
   return Math.max(0, time - since)
 }
 
-export default function DashboardRoute({ data }: Route.Props) {
+export default function DashboardRoute({ actions, data }: Route.Props) {
   const { range, weatherUrl } = data
   const query = useLiveQuery(range, { pollingInterval: 1000 })
   const live = query.currentData
@@ -66,6 +76,7 @@ export default function DashboardRoute({ data }: Route.Props) {
       <link rel="icon" href={favicon} sizes="16x16 32x32 48x48 64x64" />
 
       <Dashboard
+        setTarget={data.editable ? actions.setTarget : undefined}
         live={live}
         chart={chart}
         range={range}
