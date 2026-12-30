@@ -151,7 +151,10 @@ func listenTOU(ctx context.Context, pool *pgxpool.Pool, master *monitor.Monitor)
 			params.Error = pgtype.Text{String: result.Err.Error(), Valid: true}
 		}
 
-		if err := queries.CompleteTOUCommand(ctx, params); err != nil {
+		resultCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err = queries.CompleteTOUCommand(resultCtx, params)
+		cancel()
+		if err != nil {
 			log.WithError(err).WithField("id", id).WithField("status", result.Status).Error("Failed to record TOU result")
 		}
 	}
