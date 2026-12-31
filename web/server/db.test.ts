@@ -212,11 +212,11 @@ test.each([
 })
 
 test('a restricted dashboard login can append private forecasts once and only read telemetry', async () => {
-  const { evening, minute, clock, addDays } = await import('./shadow/clock')
-  const { openStore } = await import('./shadow/store')
-  const { jobs } = await import('./shadow/schedule')
-  const { training } = await import('./shadow/profiles')
-  const { siteId } = await import('./shadow/config')
+  const { evening, minute, clock, addDays } = await import('./predictions/clock')
+  const { openStore } = await import('./predictions/store')
+  const { jobs } = await import('./predictions/schedule')
+  const { training } = await import('./predictions/profiles')
+  const { siteId } = await import('./predictions/config')
   const when = evening('2098-04-08')
   const cutoff = when - 5 * minute
   const day = clock(when).day
@@ -292,8 +292,8 @@ test('a restricted dashboard login can append private forecasts once and only re
 })
 
 test('historical import is atomic, idempotent and cannot claim live or training rows', async () => {
-  const { openStore } = await import('./shadow/store')
-  const { evening, minute, addDays } = await import('./shadow/clock')
+  const { openStore } = await import('./predictions/store')
+  const { evening, minute, addDays } = await import('./predictions/clock')
   const db = openStore()
   const first = '2026-12-12'
   const delivery = '2026-12-09'
@@ -313,8 +313,9 @@ test('historical import is atomic, idempotent and cannot claim live or training 
     },
   }
   async function* rows(reject = false) {
-    yield entry as unknown as import('./shadow/replay').Replay
-    if (reject) yield { ...entry, day: first } as unknown as import('./shadow/replay').Replay
+    yield entry as unknown as import('./predictions/replay').Replay
+    if (reject)
+      yield { ...entry, day: first } as unknown as import('./predictions/replay').Replay
   }
   try {
     await db.append(delivery, [{ kind: 'site', data: { test: true } }])
@@ -329,7 +330,7 @@ test('historical import is atomic, idempotent and cannot claim live or training 
     expect(await db.records(delivery, 'history')).toEqual(prior)
     expect(await db.records(delivery, 'forecast')).toHaveLength(0)
     expect(await db.records(delivery, 'snapshot')).toHaveLength(0)
-    const { predictions } = await import('./shadow/page')
+    const { predictions } = await import('./predictions/page')
     const history = (await predictions(evening('2026-12-12') - minute)).history
     const day = history.find((d) => d.date === delivery)
     expect(day?.forecasts.IFS?.target).toBe(78)
@@ -341,9 +342,9 @@ test('historical import is atomic, idempotent and cannot claim live or training 
 })
 
 test('completed forecasts survive gaps without publishing partial totals or private inputs', async () => {
-  const { predictions } = await import('./shadow/page')
-  const { evening, minute } = await import('./shadow/clock')
-  const { openStore } = await import('./shadow/store')
+  const { predictions } = await import('./predictions/page')
+  const { evening, minute } = await import('./predictions/clock')
+  const { openStore } = await import('./predictions/store')
   const store = openStore()
   const date = '2026-12-06'
   const forecast = {

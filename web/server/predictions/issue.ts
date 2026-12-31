@@ -145,7 +145,7 @@ export async function issue(
     frozen.version !== version ||
     frozen.site !== siteId(site)
   ) {
-    throw new Error('Invalid shadow snapshot')
+    throw new Error('Invalid prediction snapshot')
   }
   const done = await db.records(day, 'forecast')
   if (done.length === sources.length) return true

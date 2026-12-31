@@ -15,7 +15,7 @@ export function validateSite(s: Site | undefined) {
     s.turbidity.length !== 12 ||
     s.turbidity.some((x) => !Number.isFinite(x) || x <= 0)
   ) {
-    throw new Error('Invalid shadow site')
+    throw new Error('Invalid prediction site')
   }
   return s
 }

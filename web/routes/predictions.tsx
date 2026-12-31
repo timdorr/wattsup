@@ -5,8 +5,8 @@ import { response } from '@reduxjs/waypoint'
 import favicon from '../app/favicon.ico'
 import { Predictions } from '../app/predictions/Predictions'
 import type { PredictionPage } from '../app/predictions/types'
-import { predictionHeaders } from '../server/shadow/access'
-import { predictions } from '../server/shadow/page'
+import { predictionHeaders } from '../server/predictions/access'
+import { predictions } from '../server/predictions/page'
 
 export async function loader() {
   return response(await predictions(), predictionHeaders)

@@ -14,7 +14,7 @@ test.beforeAll(async () => {
     resolve: {
       alias: {
         './db': resolve('tests/fixtures.ts'),
-        '../server/shadow/page': resolve('tests/predictionFixture.ts'),
+        '../server/predictions/page': resolve('tests/predictionFixture.ts'),
       },
     },
     server: { host: '127.0.0.1', port: 0, watch: null },

@@ -58,11 +58,11 @@ export function jobs(db: Store, site: Site, now = Date.now) {
   }
 }
 
-const state = globalThis as typeof globalThis & { wattsupShadowStarted?: boolean }
+const state = globalThis as typeof globalThis & { wattsupPredictionsStarted?: boolean }
 
-export function startShadow() {
-  if (state.wattsupShadowStarted) return
-  state.wattsupShadowStarted = true
+export function startPredictionScheduler() {
+  if (state.wattsupPredictionsStarted) return
+  state.wattsupPredictionsStarted = true
   const db = openStore()
   let warning = 0
   let tick: ReturnType<typeof jobs> | undefined

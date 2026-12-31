@@ -34,7 +34,7 @@ try {
     console.log(await db.backfill(lines<Replay>(), dir === '--apply'))
   } else {
     console.error(
-      'Use shadow seed HISTORY_DIRECTORY SITE_JSON, replay SITE_JSON, backfill [--apply] or report [YYYY-MM-DD]',
+      'Use predictions seed HISTORY_DIRECTORY SITE_JSON, replay SITE_JSON, backfill [--apply] or report [YYYY-MM-DD]',
     )
     process.exitCode = 1
   }
