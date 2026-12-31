@@ -130,6 +130,16 @@ test('stale snapshots and invalid telemetry remain distinct and cannot be repair
   await expect(collect(replay(site, [input[0]], input[0].actual.start))).rejects.toThrow()
 })
 
+test('replay requires the newest bank value and rejects post-cutoff samples', async () => {
+  const input = series()
+  input[8].snapshot!.units[0].soc++
+  input[9].snapshot!.units[3].at += 5
+  const rows = await collect(replay(site, input, now))
+  for (const row of rows.slice(8)) {
+    expect(row.data.replay.predictions.IFS).toMatchObject({ reason: 'missing snapshot SOC' })
+  }
+})
+
 test('one short, corroborated net zero permits scoring but not live-style training', async () => {
   const data = series()
   const day = data[5].actual

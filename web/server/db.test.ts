@@ -231,7 +231,10 @@ test('a restricted dashboard login can append private forecasts once and only re
     dc_kw: 10,
   }
 
-  for (const id of inverters) await insert(cutoff - 500, id, { 184: 65 })
+  for (const id of inverters) {
+    await insert(cutoff - 500, id, { 184: 65 })
+    await insert(cutoff + 500, id, { 184: 66 })
+  }
   expect((await db.telemetrySql`SHOW transaction_read_only`)[0].transaction_read_only).toBe(
     'on',
   )
@@ -278,7 +281,9 @@ test('a restricted dashboard login can append private forecasts once and only re
     await expect(store.checkSite('different')).rejects.toThrow()
     // A preview cannot replace a missing official run.
     await store.append(day, [{ kind: 'preview', source: 'IFS-1', data: { model: 'IFS' } }])
-    await Promise.all([store, peer].map((db) => issue(db, site, when, snapshot, () => cutoff)))
+    await Promise.all(
+      [store, peer].map((db) => issue(db, site, when, snapshot, () => cutoff + 45_000)),
+    )
     await issue(
       peer,
       site,
@@ -296,7 +301,7 @@ test('a restricted dashboard login can append private forecasts once and only re
     expect(decisions.find((d) => d.source === 'A')?.data.status).toBe('ready')
     expect(decisions.filter((d) => d.data.status === 'unavailable')).toHaveLength(3)
     expect(await store.report()).toEqual([])
-    expect((await sql`SELECT count(*)::int AS n FROM public.metrics`)[0].n).toBe(4)
+    expect((await sql`SELECT count(*)::int AS n FROM public.metrics`)[0].n).toBe(8)
   } finally {
     await peer.close()
     await store.close()

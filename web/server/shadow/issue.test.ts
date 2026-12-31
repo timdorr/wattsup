@@ -35,6 +35,45 @@ function fixture() {
   return { records, store, db: store as unknown as Store }
 }
 
+test('a delayed tick uses the cutoff SOC even when the bank has changed since', async () => {
+  const { db, records } = fixture()
+  const tick = cutoff + 59_000
+  const sample = vi.fn(async (at: number) => ({
+    soc: at > cutoff ? 61 : 60,
+    observedAt: at - 2000,
+    units: [],
+  }))
+
+  await issue(db, site, start, sample, () => tick)
+  expect(sample).toHaveBeenCalledWith(cutoff)
+  expect(records[0].data).toMatchObject({ cutoff, captured: tick, state: { soc: 60 } })
+})
+
+test('a late read cannot shift the freshness window or extend the capture deadline', async () => {
+  const { db, records } = fixture()
+  for (const observedAt of [cutoff - 15_000, cutoff + 1]) {
+    await issue(
+      db,
+      site,
+      start,
+      async () => ({ soc: 60, units: [], observedAt }),
+      () => cutoff + 1000,
+    )
+  }
+  let time = cutoff
+  await issue(
+    db,
+    site,
+    start,
+    async (at) => {
+      time = cutoff + minute
+      return read(at)
+    },
+    () => time,
+  )
+  expect(records).toEqual([])
+})
+
 test('skip a missed snapshot, and never publish after the decision', async () => {
   const { db, records, store } = fixture()
   for (const t of [cutoff - 1, cutoff + minute, start])

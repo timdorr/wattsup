@@ -5,6 +5,7 @@ import { decide, type Prediction } from './decision.ts'
 import { comparison, type Settlement } from './evaluation.ts'
 import { training, type Training } from './profiles.ts'
 import { exclusion } from './quality.ts'
+import { sharedCharge } from './soc.ts'
 import type { Site } from './solar'
 import type { Measured, manual, snapshot } from './telemetry'
 import { providers, sources, type Model, type Source, type Weather } from './types.ts'
@@ -25,20 +26,9 @@ export interface Input {
 
 // The database has measurement timestamps but no per-row arrival timestamp.
 function fresh(state: State | null, at: number) {
-  if (!state || state.units.length !== 4) return false
-  const newest = state.units.reduce((a, b) => (a.at >= b.at ? a : b))
-  return (
-    state.soc === newest.soc &&
-    state.units.every(
-      (u, i) =>
-        u.id === i + 1 &&
-        Number.isInteger(u.soc) &&
-        u.soc >= 20 &&
-        u.soc <= 100 &&
-        u.at <= at &&
-        u.at > at - 15000,
-    )
-  )
+  if (!state) return false
+  const shared = sharedCharge(at, state.units)
+  return shared !== null && shared.soc === state.soc && shared.observedAt === state.observedAt
 }
 
 function setting(input: Input, start: number) {

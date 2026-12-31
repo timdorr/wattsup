@@ -1,5 +1,7 @@
 import { setImmediate as yieldLoop } from 'node:timers/promises'
 
+import { staleMs } from '../../app/freshness'
+
 import { clock, minute } from './clock'
 import { siteId } from './config'
 import { decide, type Prediction } from './decision'
@@ -99,9 +101,14 @@ async function freeze(
   const deadline = cutoff + minute
   const at = now()
   if (at < cutoff || at >= deadline) return
-  const state = await read(at)
+  const state = await read(cutoff)
   const captured = now()
-  if (captured >= deadline || captured - state.observedAt > 20_000 || state.observedAt > at)
+  if (
+    captured < cutoff ||
+    captured >= deadline ||
+    cutoff - state.observedAt >= staleMs ||
+    state.observedAt > cutoff
+  )
     return
   const frozen: Frozen = {
     site: siteId(site),

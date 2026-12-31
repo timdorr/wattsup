@@ -4,6 +4,7 @@ import { staleMs } from '../../app/freshness'
 import { telemetrySql as sql } from '../db'
 
 import { clock } from './clock'
+import { sharedCharge, type Charge } from './soc'
 import type { Actual } from './types'
 
 const binMs = 300_000
@@ -23,12 +24,6 @@ export interface Measured extends Actual {
   zero: number[]
 }
 
-interface Charge {
-  id: number
-  at: number
-  soc: number
-}
-
 export class MissingSoc extends Error {}
 
 export async function snapshot(at: number) {
@@ -40,25 +35,9 @@ export async function snapshot(at: number) {
       AND time > ${at - staleMs} AND time <= ${at}
     ORDER BY device_id, time DESC
   `
-  if (
-    units.length !== 4 ||
-    units.some(
-      (u, i) =>
-        u.id !== devices[i] ||
-        !Number.isInteger(u.soc) ||
-        u.soc < 20 ||
-        u.soc > 100 ||
-        !Number.isFinite(u.at) ||
-        u.at > at ||
-        at - u.at >= staleMs,
-    )
-  ) {
-    throw new MissingSoc('Missing, stale or invalid SOC telemetry')
-  }
-
-  // The bank is shared. Require every link to be fresh and use the newest SOC.
-  const newest = units.reduce((a, b) => (b.at > a.at ? b : a))
-  return { soc: newest.soc, observedAt: Math.min(...units.map((u) => u.at)), units: [...units] }
+  const state = sharedCharge(at, units)
+  if (!state) throw new MissingSoc('Missing, stale or invalid SOC telemetry')
+  return state
 }
 
 interface Setting {
