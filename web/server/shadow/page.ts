@@ -10,8 +10,11 @@ import {
 import { telemetrySql as sql } from '../db'
 
 import { addDays, clock, evening, hour, localDay, minute } from './clock'
-import { projection, type Preview } from './preview'
-import { evaluate } from './dispatch'
+import type { Prediction } from './decision'
+import { forecastMetrics } from './evaluation'
+import { projectNight, type Preview } from './preview'
+import { sufficientCoverage } from './quality'
+import type { Measured } from './telemetry'
 
 export function calendar(now: number) {
   const today = localDay(now)
@@ -62,13 +65,105 @@ async function current(day: string) {
   `
 }
 
+interface Comparison {
+  date: string
+  display: HistoryDay | null
+  replay: Partial<Record<Model, Prediction>> | null
+  target: number | null
+  actual: Pick<Measured, 'coverage' | 'min_soc' | 'solar' | 'home'> | null
+  reason: string | null
+  live: HistoryDay['forecasts'] | null
+}
+
 async function comparisons(first: string, last: string) {
-  return sql<{ date: string; display: HistoryDay }[]>`
-    SELECT delivery::text AS date, data->'display' AS display FROM public.predictions
-    WHERE kind='evaluation' AND delivery BETWEEN ${first} AND ${last}
-      AND data->'score'->>'status'='complete' AND (delivery + time '23:00') AT TIME ZONE 'America/New_York' <= now()
-      AND data ? 'display'
+  // A day may have an issued forecast before settlement or without a usable
+  // outcome. Read archived profiles only when no compact display was saved.
+  return sql<Comparison[]>`
+    SELECT delivery::text AS date, data->'display' AS display,
+      CASE WHEN NOT (data ? 'display') THEN data->'replay'->'predictions' END AS replay,
+      data->'manual'->'target' AS target,
+      CASE WHEN data->'score'->>'status'='invalid' THEN data->'actual' END AS actual,
+      data->>'reason' AS reason, live
+    FROM (
+      SELECT delivery, data FROM public.predictions
+      WHERE kind='evaluation' AND delivery BETWEEN ${first} AND ${last}
+    ) evaluations
+    FULL JOIN (
+      SELECT delivery, jsonb_object_agg(source, (data->'display') - 'curve') AS live
+      FROM public.predictions
+      WHERE kind='forecast' AND delivery BETWEEN ${first} AND ${last}
+        AND data->>'status'='ready' AND data->'display'->>'status'='official'
+        AND recorded_at < (delivery - 1 + time '23:00') AT TIME ZONE 'America/New_York'
+      GROUP BY delivery
+    ) forecasts USING (delivery)
+    WHERE (delivery + time '23:00') AT TIME ZONE 'America/New_York' <= now()
   `
+}
+
+function comparisonDay(row: Comparison): HistoryDay {
+  if (row.display) return publicHistory(row.display)
+
+  const { actual, date, reason } = row
+  const day = publicHistory({
+    date,
+    forecasts: row.live ?? forecastMetrics(row.replay ?? {}),
+    measured: null,
+  })
+  if (!reason) return day
+
+  // An outage or a missing boundary SOC can prevent simulation even with
+  // good energy readings. Never sum partial days or count partial lows as pairs.
+  const { slots } = clock(evening(addDays(date, -1)))
+  const covered = actual && sufficientCoverage(actual.coverage, slots.length)
+
+  function total(values: number[] | undefined) {
+    return covered && values?.length === slots.length && values.every(Number.isFinite)
+      ? values.reduce((sum, v) => sum + v, 0)
+      : null
+  }
+
+  const observed = actual?.min_soc.filter(Number.isFinite)
+  const minimum = reason !== 'SOC' && observed?.length ? Math.min(...observed) : null
+  if (!covered || observed?.length !== slots.length) day.incomplete = true
+  day.measured = {
+    solar: total(actual?.solar),
+    home: total(actual?.home),
+    minimum,
+    target: typeof row.target === 'number' ? row.target : null,
+  }
+  return day
+}
+
+// Forecasts and previews are immutable. Keep only the most recent pairing
+// per model, so a restart costs at most one recalculation per model.
+const chains = new Map<Model, { key: string; plans: Projection[] }>()
+
+function afterFreeze(nights: Night[], official: Projection, preview: Preview) {
+  let initial = official.curve.at(-1)!
+  const key = [
+    nights[0].date,
+    official.asOf,
+    official.target,
+    initial,
+    preview.asOf,
+    preview.run,
+    preview.fetched,
+  ].join('/')
+  const cached = chains.get(preview.model)
+  if (cached?.key === key) return cached.plans
+
+  const plans = [official]
+  for (let i = 1; i < nights.length; i++) {
+    const next = preview.plans[i]
+    const inputs = preview.later?.[i - 1]
+    if (!next || !inputs) break
+    const plan = projectNight(evening(nights[i].date), initial, inputs, next.asOf, next.status)
+    plans.push(plan)
+    initial = plan.curve.at(-1)!
+  }
+
+  chains.set(preview.model, { key, plans })
+  return plans
 }
 
 export function applyPlans(
@@ -81,23 +176,14 @@ export function applyPlans(
     const preview = previews.find(
       (p) => p.model === model && p.asOf <= now && now - p.asOf <= 4 * hour,
     )
-    nights.forEach((night, i) => {
-      let p = (i === 0 ? official[model] : undefined) ?? preview?.plans[i]
-      if (!p) return
-      // During the last five minutes evening one may have a newly frozen
-      // plan. Carry its end through the two existing tentative profiles.
-      if (i && official[model]) {
-        const inputs = preview?.later?.[i - 1]
-        const initial = nights[i - 1].plans[model]?.curve.at(-1)
-        if (!inputs || initial === undefined) return
-        const start = evening(night.date)
-        const { solar, home } = inputs
-        const { low } = evaluate(start, solar, home, initial)
-        p = projection(start, solar, home, initial, low, p.asOf, p.status)
-      }
+    const frozen = official[model]
+    const plans = frozen && preview ? afterFreeze(nights, frozen, preview) : preview?.plans
+    for (const [i, night] of nights.entries()) {
+      const p = i === 0 && frozen ? frozen : plans?.[i]
+      if (!p) break
       const { target, solar, home, minimum, asOf, status, curve } = p
       night.plans[model] = { target, solar, home, minimum, asOf, status, curve }
-    })
+    }
   }
 }
 
@@ -128,8 +214,8 @@ export async function predictions(now = Date.now()): Promise<PredictionPage> {
     if (!data.ready) return { ...empty, state: 'configuration' }
     applyPlans(now, nights, data.previews ?? [], data.official ?? {})
     for (const day of history) {
-      const record = rows.find((r) => r.date === day.date)?.display
-      if (record) Object.assign(day, publicHistory(record))
+      const record = rows.find((r) => r.date === day.date)
+      if (record) Object.assign(day, comparisonDay(record))
     }
     const state = Object.keys(nights[0].plans).length
       ? 'active'

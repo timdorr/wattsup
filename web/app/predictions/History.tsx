@@ -12,6 +12,7 @@ const fields = {
 } as const
 
 type Metric = keyof Metrics
+const manualTarget = 'Recorded or estimated target'
 const energy = ['solar', 'home'] as const
 const battery = ['target', 'minimum'] as const
 const striped =
@@ -33,7 +34,7 @@ function values(row: HistoryDay, model: Model, field: Metric) {
 
 function describe(field: Metric, pair: (number | undefined | null)[]) {
   const unit = field === 'target' || field === 'minimum' ? '%' : ' kWh'
-  const names = field === 'target' ? ['Suggested', 'Configured'] : ['Forecast', 'Measured']
+  const names = field === 'target' ? ['Suggested', manualTarget] : ['Forecast', 'Measured']
   return pair
     .map((v, i) => `${names[i]} ${v == null ? 'unavailable' : Math.round(v) + unit}`)
     .join(', ')
@@ -89,15 +90,135 @@ interface ChartProps {
   hover: (date: string | null) => void
 }
 
-function Bars({ field, days, model, selected, select, hover }: ChartProps) {
+function Bar({
+  value,
+  maximum,
+  compact,
+  forecast,
+}: {
+  value: number | null | undefined
+  maximum: number
+  compact: boolean
+  forecast: boolean
+}) {
+  const fill = forecast ? striped : 'bg-current'
+  const size = compact ? 'w-[36%]' : 'w-[32%] rounded-t-[2px]'
+  return (
+    <span
+      style={value == null ? undefined : { height: `${(value * 100) / maximum}%` }}
+      className={`relative ${size} ${value == null ? '' : fill}`}
+    >
+      {!compact && (
+        <span
+          className={`absolute bottom-full left-1/2 mb-6 -translate-x-1/2 font-number text-[.9375em] font-bold tracking-tight narrow:mb-4 narrow:text-[.64em] ${forecast || value == null ? 'text-muted' : ''}`}
+        >
+          {value == null ? '—' : Math.round(value)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function dayLabel(day: string, compact: boolean, first: boolean) {
+  const number = Number(day.slice(-2))
+  if (!compact) return `${weekday.format(Date.parse(day))} ${number}`
+  return first ? label(day) : number
+}
+
+function note(row: HistoryDay, model: Model, battery: boolean) {
+  if (row.incomplete)
+    return !battery || row.measured?.minimum == null
+      ? 'Incomplete telemetry'
+      : 'Incomplete telemetry · observed low only'
+  if (!row.forecasts[model]) return 'No forecast recorded'
+  if (!row.measured) return 'Measurements unavailable'
+  return ''
+}
+
+interface DayProps extends ChartProps {
+  index: number
+  maximum: number
+  pair: ReturnType<typeof values>
+}
+
+function DayBars({
+  days,
+  index,
+  model,
+  field,
+  pair,
+  maximum,
+  selected,
+  select,
+  hover,
+}: DayProps) {
+  const row = days[index]
+  const day = row.date
+  const [name, color] = fields[field]
+  const compact = days.length > 7
+  const last = index === days.length - 1
+  const focus = selected ?? days.at(-1)?.date
+  const align =
+    compact && !index ? 'left-0' : compact && last ? 'right-0' : 'left-1/2 -translate-x-1/2'
+  const description = [
+    label(day),
+    name,
+    describe(field, pair),
+    note(row, model, field === 'target' || field === 'minimum'),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <button
+      type="button"
+      aria-label={description}
+      aria-pressed={selected === day}
+      tabIndex={day === focus ? 0 : -1}
+      onClick={() => select(day)}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') hover(day)
+      }}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(':focus-visible')) hover(day)
+      }}
+      onBlur={() => hover(null)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') select(null)
+        else move(event, index, days.length)
+      }}
+      className={`relative flex min-w-0 flex-1 cursor-pointer items-end justify-center ${color}
+        ${compact ? 'gap-[10%]' : 'gap-[6%]'}
+        aria-pressed:before:absolute aria-pressed:before:inset-x-0 aria-pressed:before:-top-11
+        aria-pressed:before:-bottom-31 aria-pressed:before:rounded-[.35em] aria-pressed:before:bg-white/10`}
+    >
+      <Bar value={pair[0]} maximum={maximum} compact={compact} forecast />
+      <Bar value={pair[1]} maximum={maximum} compact={compact} forecast={false} />
+      {(!compact || index % 5 === 0 || last) && (
+        <span
+          className={`absolute top-full mt-12 whitespace-nowrap text-[.875em] narrow:mt-9 narrow:text-[.7em]
+          ${selected === day ? 'font-bold text-ink' : 'text-muted'} ${align}`}
+        >
+          {dayLabel(day, compact, index === 0)}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function Bars(props: ChartProps) {
+  const { field, days, model, hover } = props
   const [name, color, icon] = fields[field]
   const rows = days.map((d) => values(d, model, field))
-  const paired = rows.flatMap(([a, b]) => (a == null || b == null ? [] : [Math.abs(a - b)]))
+  const paired = rows.flatMap(([forecast, measured], i) => {
+    if (forecast == null || measured == null || (field === 'minimum' && days[i].incomplete))
+      return []
+    return [Math.abs(forecast - measured)]
+  })
   const mean = paired.reduce((a, b) => a + b, 0) / paired.length
   const percent = field === 'target' || field === 'minimum'
   const compact = days.length > 7
-  const peak = Math.max(...rows.flat().map((v) => v ?? 0))
-  const focus = selected ?? days.at(-1)?.date
+  const peak = Math.max(...rows.flat().filter((v) => v != null))
   const maximum = percent ? 100 : Math.max(1, Math.ceil(peak / 100)) * 100
 
   return (
@@ -138,63 +259,15 @@ function Bars({ field, days, model, selected, select, hover }: ChartProps) {
           </div>
         ))}
         <div className="absolute inset-0 flex" onPointerLeave={() => hover(null)}>
-          {days.map(({ date: day }, i) => {
-            const active = selected === day
-            const stamp = Date.parse(day)
-            return (
-              <button
-                key={day}
-                type="button"
-                aria-label={`${label(day)} · ${name} · ${describe(field, rows[i])}`}
-                aria-pressed={active}
-                tabIndex={day === focus ? 0 : -1}
-                onClick={() => select(day)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') hover(day)
-                }}
-                onFocus={(e) => {
-                  if (e.currentTarget.matches(':focus-visible')) hover(day)
-                }}
-                onBlur={() => hover(null)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') select(null)
-                  else move(e, i, days.length)
-                }}
-                className={`relative flex min-w-0 flex-1 cursor-pointer items-end justify-center ${color}
-                  ${compact ? 'gap-[10%]' : 'gap-[6%]'}
-                  aria-pressed:before:absolute aria-pressed:before:inset-x-0 aria-pressed:before:-top-11
-                  aria-pressed:before:-bottom-31 aria-pressed:before:rounded-[.35em] aria-pressed:before:bg-white/10`}
-              >
-                {rows[i].map((v, j) => (
-                  <span
-                    key={j}
-                    style={{ height: `${((v ?? 0) * 100) / maximum}%` }}
-                    className={`relative ${compact ? 'w-[36%]' : 'w-[32%]'} ${v == null ? '' : j ? 'bg-current' : striped} ${compact ? '' : 'rounded-t-[2px]'}`}
-                  >
-                    {!compact && (
-                      <span
-                        className={`absolute bottom-full left-1/2 mb-6 -translate-x-1/2 font-number text-[.9375em] font-bold tracking-tight narrow:mb-4 narrow:text-[.64em] ${j && v != null ? '' : 'text-muted'}`}
-                      >
-                        {v == null ? '—' : Math.round(v)}
-                      </span>
-                    )}
-                  </span>
-                ))}
-                {(!compact || i % 5 === 0 || i === days.length - 1) && (
-                  <span
-                    className={`absolute top-full mt-12 whitespace-nowrap text-[.875em] narrow:mt-9 narrow:text-[.7em]
-                    ${active ? 'font-bold text-ink' : 'text-muted'} ${compact && i === 0 ? 'left-0' : compact && i === days.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2'}`}
-                  >
-                    {compact
-                      ? i
-                        ? Number(day.slice(-2))
-                        : label(day)
-                      : `${weekday.format(stamp)} ${Number(day.slice(-2))}`}
-                  </span>
-                )}
-              </button>
-            )
-          })}
+          {rows.map((pair, index) => (
+            <DayBars
+              key={days[index].date}
+              {...props}
+              index={index}
+              pair={pair}
+              maximum={maximum}
+            />
+          ))}
         </div>
       </div>
     </section>
@@ -211,7 +284,11 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
   const range = days.length ? `${label(days[0].date)} – ${label(days.at(-1)!.date)}` : ''
   const power = mode === 'Energy'
   const metrics = power ? energy : battery
-  const any = days.some((d) => d.forecasts[model] && d.measured)
+  const any = days.some((day) =>
+    metrics.some((field) => values(day, model, field).some((v) => v != null)),
+  )
+  const message = current && note(current, model, !power)
+
   const select = (day: string | null) => {
     hover(null)
     pin(day === pinned ? null : day)
@@ -253,7 +330,7 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
         </span>
         <span className="flex items-center gap-7">
           <span className="size-13 rounded-[2px] bg-current" />
-          {power ? 'Actual' : 'Configured / measured'}
+          {power ? 'Actual' : manualTarget + ' / measured low'}
         </span>
         <span className="ml-auto text-[#92a2b6] narrow:hidden">
           {any ? 'Select a day for details' : 'Completed days only'}
@@ -287,7 +364,7 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
       )}
 
       <footer
-        className="mt-15 flex min-h-48 items-center gap-x-22 border-t border-line text-muted narrow:mt-15 narrow:min-h-46 narrow:gap-x-10 narrow:text-[.75em]"
+        className="mt-15 flex min-h-48 flex-wrap items-center gap-x-22 border-t border-line text-muted narrow:mt-15 narrow:min-h-46 narrow:gap-x-10 narrow:text-[.75em]"
         aria-live="polite"
       >
         {current ? (
@@ -295,7 +372,9 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
             <strong className="text-ink">{label(current.date)}</strong>
             {metrics.map((field) => (
               <span key={field} className={fields[field][1]}>
-                <span className="narrow:hidden">{fields[field][0]} </span>
+                <span className="narrow:hidden">
+                  {field === 'target' ? 'Suggested / ' + manualTarget : fields[field][0]}{' '}
+                </span>
                 {values(current, model, field)
                   .map((v) => (v == null ? '—' : Math.round(v)))
                   .join(' / ')}
@@ -310,6 +389,7 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
             >
               ×
             </button>
+            {message && <span className="basis-full">{message}</span>}
           </>
         ) : (
           <>

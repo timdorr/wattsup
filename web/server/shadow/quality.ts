@@ -1,6 +1,14 @@
 import { clock } from './clock.ts'
 import type { Measured } from './telemetry'
 
+export function sufficientCoverage(coverage: number[], slots: number) {
+  return (
+    coverage.length === slots &&
+    coverage.every((s) => s >= 240) &&
+    coverage.reduce((a, b) => a + b, 0) >= 0.98 * slots * 300
+  )
+}
+
 // Report the same exclusions used by the live scorer.
 export function exclusion(measured: Measured) {
   const { slots } = clock(measured.start)
@@ -11,11 +19,7 @@ export function exclusion(measured: Measured) {
     )
       return 'missing telemetry'
   }
-  if (
-    measured.coverage.some((s) => s < 240) ||
-    measured.coverage.reduce((a, b) => a + b, 0) < 0.98 * slots.length * 300
-  )
-    return 'insufficient coverage'
+  if (!sufficientCoverage(measured.coverage, slots.length)) return 'insufficient coverage'
   if (measured.soc0[0] < 20 || measured.soc1[slots.length - 1] < 20) return 'SOC'
   let bypass = 0
   for (const [i, slot] of slots.entries()) {

@@ -117,6 +117,21 @@ function totals(solar: number[], home: number[], minimum: number): Omit<Metrics,
   return { solar: sum(solar), home: sum(home), minimum }
 }
 
+export function forecastMetrics(forecasts: Partial<Record<Source, Prediction>>) {
+  const metrics: HistoryDay['forecasts'] = {}
+  for (const source of providers) {
+    const f = forecasts[source]
+    if (!f || f.status !== 'ready') continue
+    const target = f.plan.low
+    metrics[source] = {
+      ...totals(f.profile.solar, f.profile.home, f.plan.options[target - 20].min_soc),
+      target,
+    }
+  }
+
+  return metrics
+}
+
 export function comparison(
   actual: Measured,
   startSoc: number,
@@ -130,17 +145,7 @@ export function comparison(
       ...totals(actual.solar, actual.home, result.measured!.min_soc),
       target,
     },
-    forecasts: {},
+    forecasts: forecastMetrics(forecasts),
   }
-  for (const source of providers) {
-    const f = forecasts[source]
-    if (!f || f.status !== 'ready') continue
-    const target = f.plan.low
-    display.forecasts[source] = {
-      ...totals(f.profile.solar, f.profile.home, f.plan.options[target - 20].min_soc),
-      target,
-    }
-  }
-
   return { score: result, display }
 }

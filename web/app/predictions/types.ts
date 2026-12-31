@@ -23,7 +23,8 @@ export interface Night {
 
 export interface HistoryDay {
   date: string
-  measured: (Omit<Metrics, 'target'> & { target: number | null }) | null
+  measured: { [K in keyof Metrics]: number | null } | null
+  incomplete?: boolean
   forecasts: Partial<Record<Model, Metrics>>
 }
 

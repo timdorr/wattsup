@@ -42,9 +42,30 @@ test('official first night supersedes previews, subsequent projections start wit
   expect(nights[2].plans.IFS).toBeUndefined()
   expect(nights[0].plans.HRRR).toBeUndefined()
   expect(JSON.stringify(nights)).not.toMatch(/failures|later|run|latitude/)
+
+  // Separate requests receive newly decoded objects with the same immutable identity.
+  const repeated = calendar(now + 1000).nights
+  applyPlans(now + 1000, repeated, [structuredClone(preview)], {
+    IFS: structuredClone(current),
+  })
+  expect(repeated[1].plans.IFS?.curve).toBe(nights[1].plans.IFS?.curve)
+
+  const changed = calendar(now).nights
+  const other = { ...current, asOf: now - 1000, curve: [70, 72] }
+  applyPlans(now, changed, [preview], { IFS: other })
+  expect(changed[1].plans.IFS?.curve[0]).toBe(72)
+
+  const newer = calendar(now).nights
+  applyPlans(now, newer, [{ ...preview, asOf: now - minute, plans: [old, null, old] }], {
+    IFS: current,
+  })
+  expect(newer[1].plans.IFS).toBeUndefined()
+  expect(newer[2].plans.IFS).toBeUndefined()
+
   const stale = calendar(now).nights
-  applyPlans(now, stale, [{ ...preview, asOf: now - 5 * hour }], {})
-  expect(stale[0].plans.IFS).toBeUndefined()
+  applyPlans(now, stale, [{ ...preview, asOf: now - 5 * hour }], { IFS: current })
+  expect(stale[0].plans.IFS?.target).toBe(current.target)
+  expect(stale[1].plans.IFS).toBeUndefined()
 })
 
 test('a missing private site is a configuration error', () => {

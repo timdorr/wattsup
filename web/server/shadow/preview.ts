@@ -43,6 +43,18 @@ export function projection(
   }
 }
 
+// Each night is optimized independently, starting at the preceding plan's end.
+export function projectNight(
+  start: number,
+  initial: number,
+  { solar, home }: { solar: number[]; home: number[] },
+  asOf: number,
+  status: Projection['status'],
+) {
+  const { low } = evaluate(start, solar, home, initial)
+  return projection(start, solar, home, initial, low, asOf, status)
+}
+
 const coverage = {
   IFS: { hours: 119, days: 5 },
   RRFS: { hours: 84, days: 4 },
@@ -99,13 +111,10 @@ export async function plan(
     await yieldLoop()
     const { solar, home, reasons } = profile(start, site, history, model, weather)
     if (i > 0) later.push({ solar, home })
-    const { low } = evaluate(start, solar, home, initial)
-    const p = projection(
+    const p = projectNight(
       start,
-      solar,
-      home,
       initial,
-      low,
+      { solar, home },
       asOf,
       reasons.length ? 'warming' : 'preview',
     )

@@ -33,9 +33,10 @@ export const fixture: PredictionPage = {
     const measured = { solar: 110 + i, home: 225, minimum: 42, target: 75 }
     return {
       date: new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10),
-      measured,
+      incomplete: i === 27,
+      measured: i === 27 ? { solar: null, home: null, target: null, minimum: 33 } : measured,
       forecasts: {
-        IFS: { ...measured, solar: measured.solar - 10, target: 77 },
+        IFS: { ...measured, solar: measured.solar - 10, target: 77, minimum: 36 },
         HRRR: { ...measured, solar: measured.solar + 5, target: 70 },
       },
     }

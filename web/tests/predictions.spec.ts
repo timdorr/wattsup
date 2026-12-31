@@ -92,6 +92,14 @@ for (const phone of [false, true]) {
       await expect(solar.getByRole('button')).toHaveCount(7)
       await expect(solar).toContainText('10.0 kWh')
       const detail = page.locator('footer')
+      await expect(solar).toContainText('6/7')
+      const incomplete = button(
+        /Dec 27.*Solar generation.*Forecast 127 kWh.*Measured unavailable/,
+      )
+      await incomplete.click()
+      await expect(detail).toContainText('127 / — kWh')
+      await expect(detail).toContainText('Incomplete telemetry')
+      await button('Close details').click()
       const last = solar.getByRole('button').last()
       if (phone) {
         await last.tap()
@@ -109,11 +117,20 @@ for (const phone of [false, true]) {
       await expect(page.getByText(/Avg gap 2.0 pts/)).toBeVisible()
       await button('7 days').click()
       await expect(
-        button(/Dec 29.*Overnight target.*Suggested 77%.*Configured 75%/),
+        button(/Dec 29.*Overnight target.*Suggested 77%.*Recorded or estimated target 75%/),
       ).toBeVisible()
+      const minimum = page.getByRole('region', { name: 'Minimum charge' })
+      await expect(minimum).toContainText('Avg error 6.0 pts')
+      await expect(minimum).toContainText('6/7')
+      await button(/Dec 27.*Overnight target.*Recorded or estimated target unavailable/).click()
+      await expect(detail).toContainText('36 / 33%')
+      await expect(detail).toContainText('observed low only')
       await button('Energy').click()
       await button(/^RRFS/).click()
-      await expect(page.getByText('No completed forecasts yet')).toBeVisible()
+      await expect(solar).toContainText('No paired days')
+      await expect(
+        button(/Dec 29.*Solar generation.*Forecast unavailable.*Measured 139 kWh/),
+      ).toBeVisible()
       await expect(chart).toContainText('132 kWh')
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
@@ -121,3 +138,26 @@ for (const phone of [false, true]) {
     })
   })
 }
+
+test('a forecast can stand alone while days without either side stay empty', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const history = fixture.history.map(({ date, forecasts }) => ({
+    date,
+    forecasts,
+    measured: null,
+  }))
+  await page.route('**/predictions/data', (route) =>
+    route.fulfill({ json: { ...fixture, history } }),
+  )
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.clock.fastForward(61_000)
+  const solar = page.getByRole('region', { name: 'Solar generation' })
+  await expect(solar).toContainText('No paired days')
+  await expect(
+    solar.getByRole('button', { name: /Dec 29.*Forecast 129 kWh.*Measured unavailable/ }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: /^RRFS/ }).click()
+  await expect(page.getByText('No completed forecasts yet')).toBeVisible()
+})

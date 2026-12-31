@@ -357,3 +357,84 @@ test('historical import is atomic, idempotent and cannot claim live or training 
     await db.close()
   }
 })
+
+test('completed forecasts survive gaps without publishing partial totals or private inputs', async () => {
+  const { predictions } = await import('./shadow/page')
+  const { evening, minute } = await import('./shadow/clock')
+  const { openStore } = await import('./shadow/store')
+  const store = openStore()
+  const date = '2026-12-06'
+  const forecast = {
+    status: 'ready',
+    profile: { solar: [10, 25], home: [45, 55], reasons: ['private'] },
+    plan: { low: 21, options: [{ min_soc: 22 }, { min_soc: 23 }] },
+  }
+  try {
+    await store.append(date, [
+      { kind: 'site', data: { private: true } },
+      {
+        kind: 'evaluation',
+        data: {
+          score: { status: 'invalid' },
+          reason: 'missing telemetry',
+          actual: {
+            coverage: [300, 0],
+            solar: [10, null],
+            home: [null, 15],
+            min_soc: [null, 42, 31],
+          },
+          manual: { target: null, initial_target: 81 },
+          replay: { predictions: { IFS: forecast, HRRR: { status: 'unavailable' } } },
+        },
+      },
+    ])
+    const bins = (v: number) => Array(288).fill(v)
+    await store.append('2026-12-05', [
+      {
+        kind: 'evaluation',
+        data: {
+          score: { status: 'invalid' },
+          reason: 'missing initial SOC',
+          actual: { coverage: bins(300), home: bins(0.5), solar: bins(0), min_soc: bins(55) },
+          manual: { target: 85 },
+        },
+      },
+    ])
+
+    const live = {
+      status: 'ready',
+      display: {
+        status: 'official',
+        target: 70,
+        minimum: 45,
+        solar: 25,
+        home: 85,
+        curve: [77, 45],
+      },
+    }
+    await sql`INSERT INTO predictions (delivery,kind,source,recorded_at,data)
+      VALUES ('2026-12-07','forecast','HRRR','2026-12-06 22:58-05',${sql.json(live)}),
+             ('2026-12-07','forecast','IFS','2026-12-06 23:01-05',${sql.json(live)})`
+
+    const now = evening('2026-12-08') - minute
+    await setNow(evening(date) - minute)
+    expect((await predictions(now)).history.at(-2)?.forecasts).toEqual({})
+
+    await setNow(now)
+    const history = (await predictions(now)).history
+    expect(history.at(-3)?.measured).toEqual({ solar: 0, home: 144, minimum: 55, target: 85 })
+    expect(history.at(-2)).toEqual({
+      date,
+      incomplete: true,
+      forecasts: { IFS: { target: 21, minimum: 23, solar: 35, home: 100 } },
+      measured: { solar: null, home: null, minimum: 31, target: null },
+    })
+    expect(history.at(-1)).toEqual({
+      date: '2026-12-07',
+      measured: null,
+      forecasts: { HRRR: { target: 70, minimum: 45, solar: 25, home: 85 } },
+    })
+  } finally {
+    await store.close()
+  }
+})
