@@ -20,7 +20,14 @@ export async function settle(site: Site, day: string, at: number) {
   const state = await telemetry.snapshot(start)
   const reason = !state ? 'boundary SOC' : telemetry.exclusion(actual)
   if (!state || reason) {
-    if (at < end + 48 * hour) return
+    if (at < end + 48 * hour) {
+      const totals = reason && telemetry.interpolatedEnergy(actual, start, reason)
+      if (totals) {
+        const { target } = await telemetry.manual(start)
+        telemetry.pendingTotals.set(day, { ...totals, target })
+      } else telemetry.pendingTotals.delete(day)
+      return
+    }
     const data = {
       score: { day, status: 'invalid' },
       reason,
@@ -28,6 +35,7 @@ export async function settle(site: Site, day: string, at: number) {
       manual: await telemetry.manual(start),
     }
     await store.append(day, [{ kind: 'evaluation', data }])
+    telemetry.pendingTotals.delete(day)
     return
   }
 
@@ -57,4 +65,5 @@ export async function settle(site: Site, day: string, at: number) {
     { kind: 'evaluation', data: { ...evaluation, actual, state, manual } },
     { kind: 'history', data: { input, site: site.id } },
   ])
+  telemetry.pendingTotals.delete(day)
 }

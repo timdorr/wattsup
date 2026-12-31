@@ -100,6 +100,9 @@ for (const phone of [false, true]) {
       await expect(detail).toContainText('127 / — kWh')
       await expect(detail).toContainText('Incomplete telemetry')
       await button('Close details').click()
+      await button(/Dec 26.*Solar generation.*interpolated energy/).click()
+      await expect(detail).toContainText('Includes interpolated energy')
+      await button('Close details').click()
       const last = solar.getByRole('button').last()
       if (phone) {
         await last.tap()
@@ -120,7 +123,7 @@ for (const phone of [false, true]) {
         button(/Dec 29.*Overnight target.*Suggested 77%.*Recorded or estimated target 75%/),
       ).toBeVisible()
       const minimum = page.getByRole('region', { name: 'Minimum charge' })
-      await expect(minimum).toContainText('Avg error 6.0 pts')
+      await expect(minimum).toContainText('Avg error 7.7 pts')
       await expect(minimum).toContainText('6/7')
       await button(/Dec 27.*Overnight target.*Recorded or estimated target unavailable/).click()
       await expect(detail).toContainText('36 / 33%')

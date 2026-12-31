@@ -11,7 +11,12 @@ import { telemetrySql as sql } from '../db'
 import { addDays, clock, evening, hour, localDay, minute, nextEvening } from './clock'
 import type { Prediction } from './issue'
 import { forecastMetrics } from './evaluation'
-import { sufficientCoverage, type Measured } from './telemetry'
+import {
+  interpolatedEnergy,
+  pendingTotals,
+  sufficientCoverage,
+  type Measured,
+} from './telemetry'
 
 function calendar(now: number) {
   const start = nextEvening(now)
@@ -66,7 +71,7 @@ interface Comparison {
   display: HistoryDay | null
   replay: Partial<Record<Model, Prediction>> | null
   target: number | null
-  actual: Pick<Measured, 'coverage' | 'min_soc' | 'solar' | 'home'> | null
+  actual: Measured | null
   reason: string | null
   live: HistoryDay['forecasts'] | null
 }
@@ -112,14 +117,25 @@ function comparisonDay(row: Comparison): HistoryDay {
     day.measured = { solar, home, target, minimum }
   }
   if (display || !reason) return day
+  const start = evening(addDays(date, -1))
+  const target = typeof row.target === 'number' ? row.target : null
+  const estimate = actual && interpolatedEnergy(actual, start, reason)
+  if (estimate) {
+    day.interpolated = true
+    day.incomplete = true
+    day.measured = { ...estimate, target }
+    return day
+  }
 
   // An outage or a missing boundary SOC can prevent simulation even with
   // good energy readings. Never sum partial days or count partial lows as pairs.
-  const { slots } = clock(evening(addDays(date, -1)))
+  const { slots } = clock(start)
   const covered = actual && sufficientCoverage(actual.coverage, slots.length)
 
   function total(values: number[] | undefined) {
-    return covered && values?.length === slots.length && values.every(Number.isFinite)
+    return covered &&
+      values?.length === slots.length &&
+      values.every((v) => Number.isFinite(v) && v >= 0)
       ? values.reduce((sum, v) => sum + v, 0)
       : null
   }
@@ -131,7 +147,7 @@ function comparisonDay(row: Comparison): HistoryDay {
     solar: total(actual?.solar),
     home: total(actual?.home),
     minimum,
-    target: typeof row.target === 'number' ? row.target : null,
+    target,
   }
   return day
 }
@@ -158,6 +174,12 @@ export async function predictions(now = Date.now()): Promise<PredictionPage> {
     for (const day of history) {
       const record = rows.find((r) => r.date === day.date)
       if (record) Object.assign(day, comparisonDay(record))
+      const pending = pendingTotals.get(day.date)
+      if (!day.measured && pending) {
+        day.measured = pending
+        day.interpolated = true
+        day.incomplete = true
+      }
     }
     const state = Object.keys(nights[0].plans).length
       ? 'active'

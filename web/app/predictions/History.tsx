@@ -108,7 +108,14 @@ function dayLabel(day: string, compact: boolean, first: boolean) {
   return first ? label(day) : number
 }
 
+// A partial day can establish the minimum only if the bank reached reserve.
+function reachedReserve(day: HistoryDay) {
+  return day.interpolated && day.measured?.minimum === 20
+}
+
 function note(row: HistoryDay, model: Model, battery: boolean) {
+  if (row.interpolated && !battery) return 'Includes interpolated energy'
+  if (reachedReserve(row)) return 'Observed at the 20% reserve'
   if (row.incomplete)
     return !battery || row.measured?.minimum == null
       ? 'Incomplete telemetry'
@@ -185,7 +192,11 @@ function Bars(props: ChartProps) {
   const [name, color, icon] = fields[field]
   const rows = days.map((d) => values(d, model, field))
   const paired = rows.flatMap(([forecast, measured], i) => {
-    if (forecast == null || measured == null || (field === 'minimum' && days[i].incomplete))
+    if (
+      forecast == null ||
+      measured == null ||
+      (field === 'minimum' && days[i].incomplete && !reachedReserve(days[i]))
+    )
       return []
     return [Math.abs(forecast - measured)]
   })

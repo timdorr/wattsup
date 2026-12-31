@@ -316,13 +316,21 @@ export function exclusion(measured: Measured) {
       return 'missing telemetry'
   }
   if (!sufficientCoverage(measured.coverage, slots.length)) return 'insufficient coverage'
+  return operatingIssue(measured, slots)
+}
+
+function operatingIssue(measured: Measured, slots: number[]) {
   if (measured.soc0[0] < 20 || measured.soc1[slots.length - 1] < 20) return 'SOC'
   let bypass = 0
   for (const [i, slot] of slots.entries()) {
+    if (!measured.coverage[i]) {
+      bypass = 0
+      continue
+    }
     if (
       measured.soc[i] < 18 ||
       Math.abs(measured.soc0[i] - measured.soc1[i]) > 5 ||
-      (i > 0 && Math.abs(measured.soc0[i] - measured.soc0[i - 1]) > 5)
+      (measured.coverage[i - 1] > 0 && Math.abs(measured.soc0[i] - measured.soc0[i - 1]) > 5)
     )
       return 'SOC'
     const gridOnly =
@@ -336,4 +344,67 @@ export function exclusion(measured: Measured) {
   }
   if (measured.zero.some((s) => s >= 10)) return 'possible outage'
   return null
+}
+
+// Keep provisional totals out of the immutable ledger while waiting for late samples.
+export const pendingTotals = new Map<
+  string,
+  { solar: number; home: number; minimum: number; target: number | null }
+>()
+
+// Display only. Never replace the original bins used for scoring and training.
+export function interpolatedEnergy(actual: Measured, start: number, reason: string) {
+  if (reason !== 'missing telemetry' && reason !== 'insufficient coverage') return null
+  const { slots } = clock(start)
+  const { coverage, solar, home } = actual
+  const n = slots.length
+  const soc = [actual.soc, actual.soc0, actual.soc1, actual.min_soc]
+  const channels = [solar, home, actual.zero, actual.imported, actual.discharge, ...soc]
+  if (
+    actual.start !== start ||
+    coverage?.length !== n ||
+    !coverage.some((s) => s < 240) ||
+    coverage.some((s) => !Number.isFinite(s) || s < 0 || s > 300) ||
+    coverage.reduce((sum, s) => sum + s, 0) < n * 300 * 0.98 ||
+    channels.some(
+      (values) =>
+        values?.length !== n ||
+        values.some((v, i) => coverage[i] > 0 && (!Number.isFinite(v) || v < 0)),
+    ) ||
+    soc.some((values) => values.some((v, i) => coverage[i] > 0 && (v < 18 || v > 100))) ||
+    operatingIssue(actual, slots)
+  )
+    return null
+
+  // Consecutive partially supported bins share the same two fully measured anchors.
+  let pv = 0
+  let load = 0
+  let missing = 0
+  let left = -1
+  for (let right = 0; right < n; right++) {
+    if (coverage[right] !== 300) {
+      missing += 300 - coverage[right]
+      // A 20-minute interruption can touch five bins including both partial edges.
+      if (left < 0 || missing > 1200 || right - left > 5) return null
+      continue
+    }
+    pv += solar[right]
+    load += home[right]
+    for (let i = left + 1; i < right; i++) {
+      const fraction = coverage[i] / 300
+      const t = (i - left) / (right - left)
+      // Each stored mean is already scaled to a full five minutes.
+      const energy = (values: number[]) => {
+        const estimate = values[left] + t * (values[right] - values[left])
+        return fraction === 0 ? estimate : values[i] * fraction + estimate * (1 - fraction)
+      }
+      pv += energy(solar)
+      load += energy(home)
+    }
+    left = right
+    missing = 0
+  }
+  if (left !== n - 1) return null
+  const minimum = Math.min(...actual.min_soc.filter((_, i) => coverage[i] > 0))
+  return { solar: pv, home: load, minimum }
 }

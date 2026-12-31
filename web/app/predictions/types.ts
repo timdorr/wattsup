@@ -25,6 +25,7 @@ export interface HistoryDay {
   date: string
   measured: { [K in keyof Metrics]: number | null } | null
   incomplete?: boolean
+  interpolated?: boolean
   forecasts: Partial<Record<Model, Metrics>>
 }
 

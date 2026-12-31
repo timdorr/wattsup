@@ -381,3 +381,91 @@ test('completed forecasts survive gaps without publishing partial totals or priv
     forecasts: { HRRR: { target: 70, minimum: 45, solar: 25, home: 85 } },
   })
 })
+
+test('history fills only supported interior energy gaps and yields to late measurements', async ({
+  onTestFinished,
+}) => {
+  const { clock, evening, minute, addDays } = await import('./predictions/clock')
+  const { predictions } = await import('./predictions/page')
+  const { settle } = await import('./predictions/settle')
+  const telemetry = await import('./predictions/telemetry')
+  const store = await import('./predictions/store')
+  const site = {
+    latitude: 0,
+    longitude: 0,
+    dc_kw: 10,
+    tilt: 20,
+    altitude: 50,
+    azimuth: 180,
+    turbidity: Array(12).fill(3),
+  }
+  const day = '2026-11-01'
+  const start = evening(addDays(day, -1))
+  const { end, slots } = clock(start)
+  const bins = (n: number) => slots.map(() => n)
+  const actual = {
+    start,
+    coverage: bins(300),
+    solar: bins(1),
+    home: bins(1),
+    soc: bins(50),
+    soc0: bins(50),
+    soc1: bins(50),
+    min_soc: bins(50),
+    zero: bins(0),
+    imported: bins(0),
+    exported: bins(0),
+    discharge: bins(0),
+    below30_h: bins(0),
+    peak_export: bins(0),
+    peak_pv: bins(12),
+  }
+  // On this 25-hour day, one half-supported bin and two empty bins sit
+  // between fully observed anchors. The measured zero must retain its weight.
+  const gap = structuredClone(actual)
+  gap.coverage.splice(11, 3, 150, 0, 0)
+  gap.solar.splice(10, 5, 0, 0, NaN, NaN, 4)
+  gap.home.splice(10, 5, 0.5, 3, NaN, NaN, 1.5)
+  gap.min_soc.splice(11, 3, 20, NaN, NaN)
+  const rows = vi.spyOn(telemetry, 'day').mockResolvedValue(gap)
+  onTestFinished(() => {
+    rows.mockRestore()
+  })
+  await setNow(end + 15 * minute)
+  await sql`INSERT INTO predictions VALUES (${day},'site','',DEFAULT,${sql.json(site)})`
+  for (const id of inverters) await insert(start - 500, id, { 184: 50 })
+  const installed = await store.loadSite()
+  await settle(installed, day, Date.now())
+  const provisional = (await predictions()).history.at(-1)!
+  expect(provisional.interpolated).toBe(true)
+  expect(provisional.measured).toEqual({
+    solar: 304.5,
+    home: 301.125,
+    minimum: 20,
+    target: null,
+  })
+  expect(provisional.forecasts).toEqual({})
+  expect(await store.records(day, 'evaluation')).toHaveLength(0)
+  expect(await store.records(day, 'history')).toHaveLength(0)
+
+  for (const change of [
+    { coverage: gap.coverage.slice().fill(0, 0, 1) },
+    { coverage: gap.coverage.slice().fill(150, -1) },
+    { coverage: gap.coverage.slice().fill(0, 10, 15) },
+    { coverage: gap.coverage.slice().fill(0, 30, 34) },
+    { zero: gap.zero.slice().fill(10, 80, 81) },
+    { home: gap.home.slice().fill(NaN, 14, 15) },
+  ]) {
+    rows.mockResolvedValue({ ...gap, ...change })
+    await settle(installed, day, Date.now())
+    expect((await predictions()).history.at(-1)?.measured).toBeNull()
+  }
+  rows.mockResolvedValue(gap)
+  await settle(installed, day, Date.now())
+  expect((await predictions()).history.at(-1)?.interpolated).toBe(true)
+  // A late upload wins. Only the unmodified complete series may enter training.
+  rows.mockResolvedValue(actual)
+  await settle(installed, day, Date.now())
+  expect((await predictions()).history.at(-1)?.measured?.solar).toBe(300)
+  expect(await store.records(day, 'history')).toHaveLength(1)
+})
