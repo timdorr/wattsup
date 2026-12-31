@@ -245,3 +245,5 @@ export async function schedule(): Promise<Schedule> {
 
   return { state: 'ready', observedAt, targetSoc, permitted, startsAt, endsAt }
 }
+
+export { sql as telemetrySql }
