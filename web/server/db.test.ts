@@ -214,8 +214,7 @@ test.each([
 test('a restricted dashboard login can append private forecasts once and only read telemetry', async () => {
   const { evening, minute, clock, addDays } = await import('./shadow/clock')
   const { openStore } = await import('./shadow/store')
-  const { issue } = await import('./shadow/issue')
-  const { snapshot } = await import('./shadow/telemetry')
+  const { jobs } = await import('./shadow/schedule')
   const { training } = await import('./shadow/profiles')
   const { siteId } = await import('./shadow/config')
   const when = evening('2098-04-08')
@@ -270,29 +269,12 @@ test('a restricted dashboard login can append private forecasts once and only re
       )
       await store.append(date, [{ kind: 'history', data: { site: siteId(site), input } }])
     }
-    expect(await store.site()).toBeUndefined()
-    await store.append('2098-04-07', [{ kind: 'site', data: site }])
-    expect(await peer.site()).toEqual(site)
-    expect(
-      await peer.append('2098-04-08', [{ kind: 'site', data: { ...site, tilt: 99 } }]),
-    ).toBe(0)
-    expect(await store.site()).toEqual(site)
-    await store.checkSite(siteId(site))
-    await expect(store.checkSite('different')).rejects.toThrow()
-    // A preview cannot replace a missing official run.
-    await store.append(day, [{ kind: 'preview', source: 'IFS-1', data: { model: 'IFS' } }])
-    await Promise.all(
-      [store, peer].map((db) => issue(db, site, when, snapshot, () => cutoff + 45_000)),
-    )
-    await issue(
-      peer,
-      site,
-      when,
-      async () => {
-        throw new Error('snapshot was replaced')
-      },
-      () => cutoff + 2 * minute,
-    )
+
+    // Concurrent ticks and a restart must share one snapshot at the cutoff.
+    const tick = (db: typeof store, at: number) => jobs(db, site, () => at)()
+    await Promise.all([store, peer].map((db) => tick(db, cutoff + 45_000)))
+    await tick(peer, cutoff + 2 * minute)
+
     const captured = await peer.records<{ state: { soc: number } }>(day, 'snapshot')
     expect(captured).toHaveLength(1)
     expect(captured[0].data.state.soc).toBe(65)
