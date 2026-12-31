@@ -1,7 +1,4 @@
 {
   "extends": "@reduxjs/waypoint/tsconfig.json",
-  "compilerOptions": {
-    "allowImportingTsExtensions": true,
-    "types": ["@reduxjs/waypoint/authoring", "vite/client", "node"]
-  }
+  "compilerOptions": { "types": ["@reduxjs/waypoint/authoring", "vite/client", "node"] }
 }

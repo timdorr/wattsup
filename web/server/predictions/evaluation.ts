@@ -1,35 +1,14 @@
-import type { HistoryDay, Metrics } from '../../app/predictions/types'
+import { models, type HistoryDay } from '../../app/predictions/types'
 
-import { clock } from './clock.ts'
-import { evaluate, inventory, prices, type Outcome } from './dispatch.ts'
-import type { Prediction } from './decision'
+import { clock } from './clock'
+import { evaluate, inventory, prices } from './dispatch'
+import type { Prediction } from './issue'
 import type { Measured } from './telemetry'
-import { sources, providers, type Source } from './types.ts'
-
-type Decision = Outcome & { penalty: number }
-type ErrorSummary = ReturnType<typeof errors>
-interface Score {
-  status: 'ready' | 'provisional' | 'unavailable'
-  solar?: ErrorSummary
-  home?: ErrorSummary
-  low?: Decision
-  high?: Decision
-}
-
-export interface Settlement {
-  day: string
-  status: 'complete' | 'invalid' | 'missed'
-  partly_cloudy?: boolean
-  provisional_rates?: boolean
-  measured?: Omit<Outcome, 'target'>
-  manual?: Decision | null
-  best?: Decision
-  weather?: Partial<Record<Source, Score>>
-}
+import { sources, type Source } from './types'
 
 // Frozen before collection. This labels variable daylight production, not a
 // measured cloud observation. No provider participates in its definition.
-export function variability(solar: number[]) {
+function variability(solar: number[]) {
   let rises = 0,
     falls = 0
   for (let i = 1; i < solar.length; i++) {
@@ -56,12 +35,12 @@ function errors(predicted: number[], observed: number[]) {
   }
 }
 
-export function score(
+export function comparison(
   actual: Measured,
   soc: number,
   target: number | null,
   forecasts: Partial<Record<Source, Prediction>>,
-): Settlement {
+) {
   const { start, solar, home } = actual
   const paths = evaluate(start, solar, home, soc)
   const best = Math.min(...paths.options.map((row) => row.cost))
@@ -85,13 +64,11 @@ export function score(
     end_soc: end,
   }
 
-  const weather: Partial<Record<Source, Score>> = {}
-  let complete = false
-  for (const key of sources) {
-    const p = forecasts[key]
+  const weather: Record<string, unknown> = {}
+  for (const source of sources) {
+    const p = forecasts[source]
     if (!p || p.status === 'unavailable') continue
-    complete = true
-    weather[key] = {
+    weather[source] = {
       status: p.status,
       solar: errors(p.profile.solar, solar),
       home: errors(p.profile.home, home),
@@ -100,9 +77,9 @@ export function score(
     }
   }
 
-  return {
+  const score = {
     day: clock(start).day,
-    status: complete ? 'complete' : 'missed',
+    status: Object.keys(weather).length ? 'complete' : 'missed',
     ...variability(solar),
     measured,
     weather,
@@ -110,42 +87,27 @@ export function score(
     manual: target === null ? null : action(target),
     provisional_rates: paths.provisional_rates,
   }
-}
-
-function totals(solar: number[], home: number[], minimum: number): Omit<Metrics, 'target'> {
-  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
-  return { solar: sum(solar), home: sum(home), minimum }
+  const display: HistoryDay = {
+    date: score.day,
+    measured: { solar: sum(solar), home: sum(home), minimum: measured.min_soc, target },
+    forecasts: forecastMetrics(forecasts),
+  }
+  return { score, display }
 }
 
 export function forecastMetrics(forecasts: Partial<Record<Source, Prediction>>) {
   const metrics: HistoryDay['forecasts'] = {}
-  for (const source of providers) {
+  for (const source of models) {
     const f = forecasts[source]
     if (!f || f.status !== 'ready') continue
     const target = f.plan.low
     metrics[source] = {
-      ...totals(f.profile.solar, f.profile.home, f.plan.options[target - 20].min_soc),
+      solar: sum(f.profile.solar),
+      home: sum(f.profile.home),
+      minimum: f.plan.options[target - 20].min_soc,
       target,
     }
   }
 
   return metrics
-}
-
-export function comparison(
-  actual: Measured,
-  startSoc: number,
-  target: number | null,
-  forecasts: Partial<Record<Source, Prediction>>,
-) {
-  const result = score(actual, startSoc, target, forecasts)
-  const display: HistoryDay = {
-    date: result.day,
-    measured: {
-      ...totals(actual.solar, actual.home, result.measured!.min_soc),
-      target,
-    },
-    forecasts: forecastMetrics(forecasts),
-  }
-  return { score: result, display }
 }

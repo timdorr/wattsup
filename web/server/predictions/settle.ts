@@ -1,66 +1,60 @@
-import { addDays, clock, evening, hour, minute } from './clock'
-import { siteId } from './config'
+import { models, type Model } from '../../app/predictions/types'
+
+import { addDays, evening, hour, minute } from './clock'
 import { comparison } from './evaluation'
-import type { Prediction } from './decision'
-import { inWindow, type Frozen } from './issue'
+import { frozenDay, type Prediction } from './issue'
 import { training } from './profiles'
 import type { Site } from './solar'
-import type { Store } from './store'
+import * as store from './store'
 import * as telemetry from './telemetry'
-import { providers, sources, type Source, type Model, type Weather } from './types'
+import { sources, type Source } from './types'
+import type { Weather } from './weather'
 
-// Settlement is the only phase allowed to read manual settings or realized
-// flows. Persist observations and the new training features atomically.
-export async function settle(db: Store, site: Site, day: string, at: number) {
+// Only completed days can supply manual decisions, outcomes and calibration.
+export async function settle(site: Site, day: string, at: number) {
   const start = evening(addDays(day, -1))
-  const { end } = clock(start)
-  if (at < end + 10 * minute || (await db.records(day, 'evaluation')).length) return
+  const end = evening(day)
+  if (at < end + 10 * minute || (await store.records(day, 'evaluation')).length) return
+
   const actual = await telemetry.day(start)
-  const state = await telemetry.snapshot(start).catch((error) => {
-    if (error instanceof telemetry.MissingSoc) return null
-    throw error
-  })
-  if (!state || !telemetry.valid(actual)) {
+  const state = await telemetry.snapshot(start)
+  const reason = !state ? 'boundary SOC' : telemetry.exclusion(actual)
+  if (!state || reason) {
     if (at < end + 48 * hour) return
-    await db.append(day, [
-      {
-        kind: 'evaluation',
-        data: {
-          score: { day, status: 'invalid' },
-          reason: !state ? 'boundary SOC' : 'coverage or continuity',
-          coverage: actual.coverage,
-          manual: await telemetry.manual(start),
-        },
-      },
-    ])
+    const data = {
+      score: { day, status: 'invalid' },
+      reason,
+      actual,
+      manual: await telemetry.manual(start),
+    }
+    await store.append(day, [{ kind: 'evaluation', data }])
     return
   }
 
-  const [snapshot] = await db.records<Frozen>(day, 'snapshot')
+  const frozen = await frozenDay(site, start)
   const forecasts: Partial<Record<Source, Prediction>> = {}
   const runs: Partial<Record<Model, Weather>> = {}
-  if (snapshot) {
-    if (!inWindow(snapshot.data, snapshot.at, start) || snapshot.data.site !== siteId(site))
-      throw new Error('Invalid prediction snapshot')
-    for (const { source, at: recorded, data } of await db.records<
-      Prediction & { issued: number; version: string }
-    >(day, 'forecast')) {
+  if (frozen) {
+    const rows = await store.records<Prediction>(day, 'forecast')
+    for (const source of sources) {
+      const row = rows.find((r) => r.source === source)
+      if (!row || row.at >= start) continue
+      const { data } = row
       if (
-        sources.includes(source as Source) &&
-        data.version === snapshot.data.version &&
-        recorded < start &&
-        data.issued >= snapshot.data.captured &&
+        data.version === frozen.version &&
+        data.issued >= frozen.captured &&
         data.issued < start
       )
-        forecasts[source as Source] = data
+        forecasts[source] = data
     }
-    for (const source of providers) runs[source] = snapshot.data.runs[source]?.weather
+    for (const model of models) runs[model] = frozen.runs[model]?.weather
   }
+
   const manual = await telemetry.manual(start)
   const evaluation = comparison(actual, state.soc, manual.target, forecasts)
   const input = await training(start, site, actual, runs)
-  await db.append(day, [
+  await store.append(day, [
     { kind: 'evaluation', data: { ...evaluation, actual, state, manual } },
-    { kind: 'history', data: { input, site: siteId(site) } },
+    { kind: 'history', data: { input, site: site.id } },
   ])
 }

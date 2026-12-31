@@ -4,9 +4,11 @@ import { erbs } from 'pvkit-js/decomposition/erbs'
 import { extraRadiation, totalIrradiance } from 'pvkit-js/irradiance'
 import { spa } from 'pvkit-js/solarposition/spa'
 
-import type { Actual, Weather } from './types.ts'
+import type { Measured } from './telemetry'
+import type { Weather } from './weather'
 
 export interface Site {
+  id: string
   latitude: number
   longitude: number
   altitude: number
@@ -14,7 +16,6 @@ export interface Site {
   dc_kw: number
   tilt: number
   azimuth: number
-  derate?: number
 }
 
 const stepMs = 300_000
@@ -55,7 +56,7 @@ function geometry(timeMs: number, site: Site, pressure: number) {
 
 // Each hour-ending radiation value is a mean W/m². Rescale the twelve
 // clear-sky samples to preserve the forecast integral, even at sunrise.
-export function distribute(mean: number | null, weights: number[]) {
+function distribute(mean: number | null, weights: number[]) {
   const sum = weights.reduce((a, b) => a + b, 0)
   return weights.map((value) => {
     if (mean == null) return null
@@ -125,7 +126,7 @@ export function basis(start: number, site: Site, weather: Weather): SolarBasis {
             }).poaGlobal
 
       const cell = temperature + 0.03 * poa
-      const dc = ((capacity * poa) / 1000) * (1 - 0.0024 * (cell - 25)) * (site.derate ?? 0.92)
+      const dc = ((capacity * poa) / 1000) * (1 - 0.0024 * (cell - 25)) * 0.92
       const kw = Math.max(0, Math.min(capacity, dc))
       const sine = Math.sin(sun.azimuth * rad)
       const altitude = Math.max(0, Math.cos(zenith * rad))
@@ -159,7 +160,7 @@ function emptyMatrix() {
   return Array.from({ length: columns }, () => Array<number>(columns + 1).fill(0))
 }
 
-export function train(s: SolarBasis, actual: Actual): SolarStats {
+export function train(s: SolarBasis, actual: Measured): SolarStats {
   const matrix = emptyMatrix()
   let daylightBins = 0
   for (const [i, x] of s.terms.entries()) {

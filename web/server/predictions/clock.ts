@@ -1,4 +1,4 @@
-import { timeZone } from '../../app/time.ts'
+import { timeZone } from '../../app/time'
 
 export const minute = 60_000
 export const hour = 60 * minute
@@ -43,4 +43,9 @@ export function clock(start: number) {
   const result = { day, end, slots }
   cache.set(start, result)
   return result
+}
+
+export function nextEvening(at: number) {
+  const today = evening(localDay(at))
+  return at < today ? today : clock(today).end
 }

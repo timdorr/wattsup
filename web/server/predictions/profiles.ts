@@ -1,18 +1,20 @@
 import { setImmediate as yieldLoop } from 'node:timers/promises'
 
-import { clock, hour, minute } from './clock.ts'
-import { basis, predict, train, type Site, type SolarStats } from './solar.ts'
-import { providers, type Actual, type Model, type Source, type Weather } from './types.ts'
+import { models, type Model } from '../../app/predictions/types'
+
+import { clock, hour, minute } from './clock'
+import { basis, predict, train, type Site, type SolarStats } from './solar'
+import type { Measured } from './telemetry'
+import type { Energy, Source } from './types'
+import type { Weather } from './weather'
 
 interface Pair {
   stats: SolarStats
   temp: number[]
 }
 
-export interface Training {
+export interface Training extends Energy {
   start: number
-  solar: number[]
-  home: number[]
   pairs: Partial<Record<Model, Pair>>
 }
 
@@ -20,11 +22,11 @@ export interface Training {
 export async function training(
   start: number,
   site: Site,
-  actual: Actual,
+  actual: Measured,
   runs: Partial<Record<Model, Weather>>,
 ) {
   const pairs: Training['pairs'] = {}
-  for (const model of providers) {
+  for (const model of models) {
     const run = runs[model]
     if (!run) continue
     await yieldLoop()

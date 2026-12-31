@@ -10,7 +10,6 @@
     "typegen": "waypoint typegen",
     "typecheck": "waypoint typegen --check && tsc",
     "test": "vitest run server app --exclude server/db.test.ts",
-    "predictions": "node server/predictions/cli.ts",
     "test:db": "vitest run server/db.test.ts",
     "test:browser": "playwright test tests/",
     "lint": "oxlint --deny-warnings",

@@ -40,36 +40,19 @@ function describe(field: Metric, pair: (number | undefined | null)[]) {
     .join(', ')
 }
 
-function Segment<T extends string | number>({
-  name,
-  options,
-  value,
-  select,
-}: {
-  name: string
-  options: readonly T[]
-  value: T
-  select: (value: T) => void
-}) {
+const switcher =
+  'grid h-40 w-228 grid-cols-2 rounded-[.575em] border border-line bg-surface p-3 narrow:h-36 narrow:w-full'
+
+function option(label: string, active: boolean, onClick: () => void) {
   return (
-    <div
-      role="group"
-      aria-label={name}
-      className="grid h-40 w-228 grid-cols-2 rounded-[.575em] border border-line bg-surface p-3 narrow:h-36 narrow:w-full"
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="cursor-pointer rounded-[.38em] text-[.94em] text-muted hover:text-ink aria-pressed:bg-[#2c3846] aria-pressed:font-bold aria-pressed:text-ink narrow:text-[.79em]"
     >
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={option === value}
-          onClick={() => select(option)}
-          className="cursor-pointer rounded-[.38em] text-[.94em] text-muted hover:text-ink aria-pressed:bg-[#2c3846] aria-pressed:font-bold aria-pressed:text-ink narrow:text-[.79em]"
-        >
-          {option}
-          {typeof option === 'number' ? ' days' : ''}
-        </button>
-      ))}
-    </div>
+      {label}
+    </button>
   )
 }
 
@@ -99,7 +82,7 @@ function Bar({
   value: number | null | undefined
   maximum: number
   compact: boolean
-  forecast: boolean
+  forecast?: boolean
 }) {
   const fill = forecast ? striped : 'bg-current'
   const size = compact ? 'w-[36%]' : 'w-[32%] rounded-t-[2px]'
@@ -141,17 +124,8 @@ interface DayProps extends ChartProps {
   pair: ReturnType<typeof values>
 }
 
-function DayBars({
-  days,
-  index,
-  model,
-  field,
-  pair,
-  maximum,
-  selected,
-  select,
-  hover,
-}: DayProps) {
+function DayBars(props: DayProps) {
+  const { days, index, model, field, pair, maximum, selected, select, hover } = props
   const row = days[index]
   const day = row.date
   const [name, color] = fields[field]
@@ -193,7 +167,7 @@ function DayBars({
         aria-pressed:before:-bottom-31 aria-pressed:before:rounded-[.35em] aria-pressed:before:bg-white/10`}
     >
       <Bar value={pair[0]} maximum={maximum} compact={compact} forecast />
-      <Bar value={pair[1]} maximum={maximum} compact={compact} forecast={false} />
+      <Bar value={pair[1]} maximum={maximum} compact={compact} />
       {(!compact || index % 5 === 0 || last) && (
         <span
           className={`absolute top-full mt-12 whitespace-nowrap text-[.875em] narrow:mt-9 narrow:text-[.7em]
@@ -215,7 +189,7 @@ function Bars(props: ChartProps) {
       return []
     return [Math.abs(forecast - measured)]
   })
-  const mean = paired.reduce((a, b) => a + b, 0) / paired.length
+  const mean = paired.length ? paired.reduce((a, b) => a + b, 0) / paired.length : null
   const percent = field === 'target' || field === 'minimum'
   const compact = days.length > 7
   const peak = Math.max(...rows.flat().filter((v) => v != null))
@@ -232,7 +206,7 @@ function Bars(props: ChartProps) {
           className="text-muted narrow:text-[.75em]"
           title="Mean absolute difference over paired days"
         >
-          {paired.length > 0
+          {mean != null
             ? `Avg ${field === 'target' ? 'gap' : 'error'} ${mean.toFixed(1)} ${percent ? 'pts' : 'kWh'}`
             : 'No paired days'}
           <span className="ml-10 whitespace-nowrap text-[.9em] text-[#92a2b6]">
@@ -260,13 +234,7 @@ function Bars(props: ChartProps) {
         ))}
         <div className="absolute inset-0 flex" onPointerLeave={() => hover(null)}>
           {rows.map((pair, index) => (
-            <DayBars
-              key={days[index].date}
-              {...props}
-              index={index}
-              pair={pair}
-              maximum={maximum}
-            />
+            <DayBars key={days[index].date} {...props} {...{ index, pair, maximum }} />
           ))}
         </div>
       </div>
@@ -275,19 +243,24 @@ function Bars(props: ChartProps) {
 }
 
 export function History({ model, history }: { model: Model; history: HistoryDay[] }) {
-  const [mode, setMode] = useState<'Energy' | 'Battery'>('Energy')
-  const [span, setSpan] = useState<7 | 30>(7)
+  const [power, setPower] = useState(true)
+  const [span, setSpan] = useState(7)
   const [hovered, hover] = useState<string | null>(null)
   const [pinned, pin] = useState<string | null>(null)
   const days = history.slice(-span)
   const current = days.find((d) => d.date === (hovered ?? pinned))
   const range = days.length ? `${label(days[0].date)} – ${label(days.at(-1)!.date)}` : ''
-  const power = mode === 'Energy'
   const metrics = power ? energy : battery
   const any = days.some((day) =>
     metrics.some((field) => values(day, model, field).some((v) => v != null)),
   )
   const message = current && note(current, model, !power)
+
+  function changeSpan(n: number) {
+    setSpan(n)
+    hover(null)
+    pin(null)
+  }
 
   const select = (day: string | null) => {
     hover(null)
@@ -306,21 +279,14 @@ export function History({ model, history }: { model: Model; history: HistoryDay[
         <span className="mr-auto text-muted narrow:hidden">
           {model} · {range}
         </span>
-        <Segment
-          name="Comparison"
-          options={['Energy', 'Battery'] as const}
-          value={mode}
-          select={setMode}
-        />
-        <Segment
-          name="History period"
-          options={[7, 30] as const}
-          value={span}
-          select={(n) => {
-            setSpan(n)
-            select(null)
-          }}
-        />
+        <div role="group" aria-label="Comparison" className={switcher}>
+          {option('Energy', power, () => setPower(true))}
+          {option('Battery', !power, () => setPower(false))}
+        </div>
+        <div role="group" aria-label="History period" className={switcher}>
+          {option('7 days', span === 7, () => changeSpan(7))}
+          {option('30 days', span === 30, () => changeSpan(30))}
+        </div>
       </div>
 
       <div className="mt-12 flex flex-wrap items-center gap-x-22 gap-y-8 text-[.94em] text-muted narrow:mt-20 narrow:gap-x-11 narrow:text-[.75em]">

@@ -4,15 +4,18 @@ import { staleMs } from '../../app/freshness'
 import { telemetrySql as sql } from '../db'
 
 import { clock } from './clock'
-import { sharedCharge, type Charge } from './soc'
-import type { Actual } from './types'
+import type { Energy } from './types'
 
 const binMs = 300_000
 const targetGapMs = 180_000
 const devices = [1, 2, 3, 4]
 const registers = [169, 178, 186, 187, 188, 190]
 
-export interface Measured extends Actual {
+export interface Measured extends Energy {
+  coverage: number[]
+  soc: number[]
+  peak_pv: number[]
+  peak_export: number[]
   start: number
   soc0: number[]
   soc1: number[]
@@ -24,7 +27,11 @@ export interface Measured extends Actual {
   zero: number[]
 }
 
-export class MissingSoc extends Error {}
+interface Charge {
+  id: number
+  at: number
+  soc: number
+}
 
 export async function snapshot(at: number) {
   const units = await sql<Charge[]>`
@@ -35,9 +42,24 @@ export async function snapshot(at: number) {
       AND time > ${at - staleMs} AND time <= ${at}
     ORDER BY device_id, time DESC
   `
-  const state = sharedCharge(at, units)
-  if (!state) throw new MissingSoc('Missing, stale or invalid SOC telemetry')
-  return state
+  if (
+    units.length !== 4 ||
+    units.some(
+      (u, i) =>
+        u.id !== i + 1 ||
+        !Number.isInteger(u.soc) ||
+        u.soc < 20 ||
+        u.soc > 100 ||
+        !Number.isFinite(u.at) ||
+        u.at > at ||
+        at - u.at >= staleMs,
+    )
+  )
+    return null
+
+  // All four report one bank. Use the newest SOC and audit the oldest timestamp.
+  const newest = units.reduce((a, b) => (b.at > a.at ? b : a))
+  return { soc: newest.soc, observedAt: Math.min(...units.map((u) => u.at)), units }
 }
 
 interface Setting {
@@ -100,7 +122,7 @@ export async function manual(start: number) {
     disagreement,
     missing: [...missing].sort(),
     changes,
-    samples: [...samples],
+    samples,
   }
 }
 
@@ -276,4 +298,42 @@ export async function day(start: number): Promise<Measured> {
   return result
 }
 
-export { valid } from './quality'
+export function sufficientCoverage(coverage: number[], slots: number) {
+  return (
+    coverage.length === slots &&
+    coverage.every((s) => s >= 240) &&
+    coverage.reduce((a, b) => a + b, 0) >= 0.98 * slots * 300
+  )
+}
+
+export function exclusion(measured: Measured) {
+  const { slots } = clock(measured.start)
+  for (const values of Object.values(measured)) {
+    if (
+      Array.isArray(values) &&
+      (values.length !== slots.length || !values.every(Number.isFinite))
+    )
+      return 'missing telemetry'
+  }
+  if (!sufficientCoverage(measured.coverage, slots.length)) return 'insufficient coverage'
+  if (measured.soc0[0] < 20 || measured.soc1[slots.length - 1] < 20) return 'SOC'
+  let bypass = 0
+  for (const [i, slot] of slots.entries()) {
+    if (
+      measured.soc[i] < 18 ||
+      Math.abs(measured.soc0[i] - measured.soc1[i]) > 5 ||
+      (i > 0 && Math.abs(measured.soc0[i] - measured.soc0[i - 1]) > 5)
+    )
+      return 'SOC'
+    const gridOnly =
+      slot >= 7 * 12 &&
+      slot < 23 * 12 &&
+      measured.soc[i] > 25 &&
+      measured.imported[i] > 0.3 &&
+      measured.discharge[i] < 0.05
+    bypass = gridOnly ? bypass + 1 : 0
+    if (bypass >= 6) return 'daytime override'
+  }
+  if (measured.zero.some((s) => s >= 10)) return 'possible outage'
+  return null
+}

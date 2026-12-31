@@ -1,59 +1,53 @@
-import { addDays, clock, evening, hour, localDay, minute } from './clock'
-import { validateSite, siteId } from './config'
+import { addDays, evening, hour, localDay, minute, nextEvening } from './clock'
 import { issue, prepare } from './issue'
 import { refreshPreviews } from './preview'
 import { settle } from './settle'
 import type { Site } from './solar'
-import { openStore, type Store } from './store'
-import { snapshot } from './telemetry'
+import { loadSite, pending } from './store'
 
-export function jobs(db: Store, site: Site, now = Date.now) {
+export function jobs(site: Site) {
   let lastFetch = 0
   let lastScore = 0
   let completed = 0
   let nextPreview = 0
   let refreshing = false
+
   return async function tick() {
-    const at = now()
+    const at = Date.now()
     const today = localDay(at)
     const start = evening(today)
     const until = start - at
 
-    // Never queue a preview across the official capture window. The
-    // three-hour per-model schedule survives restarts in the database.
+    // A slow provider must never block the 22:55 snapshot.
+    if (until > 0 && until <= 5 * minute) {
+      if (completed !== start && (await issue(site, start))) completed = start
+      return
+    }
+    if (until > 5 * minute && until <= 30 * minute) {
+      const slot = start - (until <= 7 * minute ? 7 : until <= 14 * minute ? 14 : 30) * minute
+      if (slot > lastFetch) {
+        lastFetch = slot
+        void prepare(site, start).catch(() => console.warn('Prediction prefetch failed'))
+      }
+    }
+
     if ((until > 7 * minute || until <= 0) && at >= nextPreview && !refreshing) {
       refreshing = true
       nextPreview = Math.min(at + 5 * minute, until > 0 ? start : Infinity)
-      void refreshPreviews(db, site, now)
+      void refreshPreviews(site, nextEvening(at))
         .catch(() =>
-          console.warn(
-            'Prediction preview failed. Check telemetry freshness and weather access.',
-          ),
+          console.warn('Prediction preview failed. Check telemetry and weather access.'),
         )
         .finally(() => {
           refreshing = false
         })
     }
 
-    if (until > 5 * minute && until <= 30 * minute) {
-      const slot = start - (until <= 7 * minute ? 7 : until <= 14 * minute ? 14 : 30) * minute
-      if (slot > lastFetch) {
-        lastFetch = slot
-        // A slow endpoint must not delay freezing SOC or a different provider.
-        void prepare(db, site, start, now).catch(() =>
-          console.warn('Prediction prefetch failed'),
-        )
-      }
-    } else if (until > 0 && until <= 5 * minute && completed !== start) {
-      if (await issue(db, site, start, snapshot, now)) completed = start
-    } else if ((until <= -15 * minute || until >= 16 * hour) && at - lastScore >= hour) {
+    if ((until <= -15 * minute || until >= 16 * hour) && at - lastScore >= hour) {
       lastScore = at
       const last = until < 0 ? today : addDays(today, -1)
-      for (const day of await db.pending(last)) {
-        await settle(db, site, day, at).catch(() =>
-          console.warn('Prediction scoring failed', day),
-        )
-      }
+      for (const day of await pending(last))
+        await settle(site, day, at).catch(() => console.warn('Prediction scoring failed', day))
     }
   }
 }
@@ -63,31 +57,23 @@ const state = globalThis as typeof globalThis & { wattsupPredictionsStarted?: bo
 export function startPredictionScheduler() {
   if (state.wattsupPredictionsStarted) return
   state.wattsupPredictionsStarted = true
-  const db = openStore()
-  let warning = 0
   let tick: ReturnType<typeof jobs> | undefined
+  let warning = 0
 
   async function run() {
     try {
       if (!tick) {
-        const site = validateSite(await db.site())
-        const id = siteId(site)
-        await db.checkSite(id)
-        const at = Date.now()
-        const tonight = evening(localDay(at))
-        const first = clock(at < tonight ? tonight : clock(tonight).end).day
-        await db.append(first, [{ kind: 'start', data: { site: id } }])
-        tick = jobs(db, site)
+        tick = jobs(await loadSite())
         console.info('Private prediction scheduler started')
       }
       await tick()
     } catch {
-      // Never include provider URLs, database values or pending choices.
       if (Date.now() >= warning) {
+        // Errors can include database values or a private forecast URL.
         console.error(
           tick
             ? 'Prediction job failed. Check telemetry freshness and prediction grants. Retrying.'
-            : 'Prediction startup failed. Verify migration 20261230170000, table grants and private site seed. Retrying.',
+            : 'Prediction startup failed. Check prediction grants and private site calibration. Retrying.',
         )
         warning = Date.now() + 5 * minute
       }

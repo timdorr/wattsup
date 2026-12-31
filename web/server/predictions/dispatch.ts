@@ -1,6 +1,7 @@
-import { addDays, clock, minute } from './clock.ts'
+import { addDays, clock, minute } from './clock'
 
 const capacity = 153.6
+const gridChargeKW = 19
 const reserve = 20
 const packIn = 0.93
 const packOut = 0.99
@@ -13,26 +14,6 @@ const unit = capacity / 100
 // The study measured an extra 3 kWh of DC input across the last two SOC points.
 const bulkSlope = unit / packIn
 const topSlope = bulkSlope + 1.5
-
-export interface Outcome {
-  target: number
-  charges: number
-  inventory: number
-  cost: number
-  imports: number
-  exports: number
-  min_soc: number
-  below30_h: number
-  end_soc: number
-}
-
-interface Trace {
-  soc: number[]
-  imported: number[]
-  exported: number[]
-  charge: number[]
-  discharge: number[]
-}
 
 // Overnight Advantage marginal rates per imported kWh, including seasonal
 // fuel, riders and taxes. Only summer weekdays excluding observed holidays peak.
@@ -96,7 +77,6 @@ function scenario(
   solar: number[],
   home: number[],
   startSoc: number,
-  gridKW: number,
   from = start,
 ) {
   const offset = (from - start) / (5 * minute)
@@ -107,19 +87,12 @@ function scenario(
       if (!Number.isFinite(value) || value < 0) throw new Error('Invalid five-minute energy')
     }
   }
-  if (
-    !Number.isFinite(startSoc) ||
-    startSoc < reserve ||
-    startSoc > 100 ||
-    !Number.isFinite(gridKW) ||
-    gridKW <= 0
-  ) {
-    throw new Error('Invalid starting SOC or charge limit')
-  }
+  if (!Number.isFinite(startSoc) || startSoc < reserve || startSoc > 100)
+    throw new Error('Invalid starting SOC')
 
   const rate = prices(start).slice(offset)
   const settlement = replacement(start)
-  return function simulate(target: number, trace?: Trace): Outcome {
+  return function simulate(target: number, curve?: number[]) {
     let soc = startSoc
     let minimum = soc
     let below = 0
@@ -151,7 +124,10 @@ function scenario(
         const wanted =
           Math.min(bulk, Math.max(0, target - soc)) * bulkSlope +
           Math.max(0, target - Math.max(soc, 98)) * topSlope
-        gridCharge = Math.min(gridKW * hours, Math.max(0, Math.min(wanted, limit) - pvCharge))
+        gridCharge = Math.min(
+          gridChargeKW * hours,
+          Math.max(0, Math.min(wanted, limit) - pvCharge),
+        )
       }
       const charge = pvCharge + gridCharge
       const delta =
@@ -167,7 +143,7 @@ function scenario(
         discharge === 0 &&
         sold === 0
       ) {
-        gridCharge = Math.min(0.13, gridKW) * hours
+        gridCharge = 0.13 * hours
       }
       const bought = support + Math.max(0, demand - discharge * dcToAc + gridCharge / gridToDc)
       soc = Math.min(100, Math.max(reserve, soc + delta))
@@ -177,13 +153,7 @@ function scenario(
       exports += sold
       charges += bought * rate[i]
 
-      if (trace) {
-        trace.soc.push(soc)
-        trace.imported.push(bought)
-        trace.exported.push(sold)
-        trace.charge.push(pvCharge + gridCharge)
-        trace.discharge.push(discharge)
-      }
+      if (curve && i % 3 === 2) curve.push(soc)
     }
 
     const inventory = equivalent(startSoc, soc) * settlement
@@ -212,40 +182,23 @@ export function toEvening(
 ) {
   if (from < start || from > clock(start).end || (from - start) % (5 * minute) !== 0)
     throw new Error('Invalid preview interval')
-  return scenario(start, solar, home, soc, 19, from)(soc).end_soc
+  return scenario(start, solar, home, soc, from)(soc).end_soc
 }
 
-export function trajectory(
-  start: number,
-  solar: number[],
-  home: number[],
-  startSoc: number,
-  target: number,
-  gridKW = 19,
-) {
-  if (!Number.isInteger(target) || target < reserve || target > 100) {
-    throw new Error('Invalid SOC target')
-  }
-  const trace: Trace = { soc: [], imported: [], exported: [], charge: [], discharge: [] }
-  scenario(start, solar, home, startSoc, gridKW)(target, trace)
-  return trace
-}
-
-export function evaluate(
-  start: number,
-  solar: number[],
-  home: number[],
-  startSoc: number,
-  gridKW = 19,
-) {
-  const simulate = scenario(start, solar, home, startSoc, gridKW)
+export function evaluate(start: number, solar: number[], home: number[], startSoc: number) {
+  const simulate = scenario(start, solar, home, startSoc)
   const options = Array.from({ length: 101 - reserve }, (_, i) => simulate(reserve + i))
   const best = Math.min(...options.map((option) => option.cost))
   const ties = options.filter((option) => option.cost <= best + 1e-9)
+  const low = ties[0].target
+  const curve = [startSoc]
+  simulate(low, curve)
+
   return {
+    curve,
     tariff: 'Overnight Advantage TOU-OA-14/15, seasonal FCR-26/27',
     provisional_rates: addDays(clock(start).day, 1) >= '2026-12-01',
-    low: ties[0].target,
+    low,
     high: ties[ties.length - 1].target,
     options,
   }
